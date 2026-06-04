@@ -1,0 +1,9 @@
+numpy>=1.26
+pandas>=2.0
+matplotlib>=3.8
+seaborn>=0.13
+requests>=2.31
+anthropic>=0.25
+pyyaml>=6.0
+gradio>=4.0
+pytest>=8.0

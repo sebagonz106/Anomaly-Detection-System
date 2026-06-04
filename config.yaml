@@ -1,0 +1,23 @@
+llm:
+  provider: ollama          # "ollama" | "anthropic" | "openai"
+  params:
+    model: llama3.2
+    base_url: http://localhost:11434
+
+solver:
+  default: sa               # "sa" | "csp"
+  sa:
+    T_initial:  1.0
+    T_final:    0.001
+    cooling:    0.995
+    max_iter:   15000
+    alpha:      100.0       # peso violaciones hard
+    beta:       10.0        # peso violaciones soft
+    gamma:      1.0         # peso por medición eliminada
+    seed:       42
+  csp:
+    max_removals: 50        # límite de búsqueda (seguridad)
+
+benchmark:
+  n_instances: 20
+  solvers: [csp, sa]
