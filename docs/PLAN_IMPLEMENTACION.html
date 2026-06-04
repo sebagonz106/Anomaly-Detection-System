@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+                <html lang="en">
+                <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <title>Markdown Export</title>
+                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.3.0/github-markdown-dark.min.css">
+                <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+                <style>
+                    body {
+                        background-color: #0d1117;
+                        color: #c9d1d9;
+                    }
+                    .markdown-body {
+                        box-sizing: border-box;
+                        min-width: 200px;
+                        max-width: 980px;
+                        margin: 0 auto;
+                        padding: 45px;
+                        background-color: #0d1117;
+                        color: #c9d1d9;
+                    }
+                    @media (max-width: 767px) {
+                        .markdown-body {
+                            padding: 15px;
+                        }
+                    }
+                </style>
+                </head>
+                <body>
+                <article class="markdown-body">
+                    <h1>Plan de Desarrollo: Sistema General de Identificación de Anomalías en Espectrometría de Masas y Proteómica</h1>
+<blockquote>
+<p><strong>Asignatura:</strong> Inteligencia Artificial y Simulación
+<strong>Técnicas:</strong> CSP · Simulated Annealing · LLM como agente semántico
+<strong>Dominio:</strong> Química física general — MS1, MS/MS, DDA, proteómica, metabolómica</p>
+</blockquote>
+<hr>
+<h2>Visión general del sistema (actualizada)</h2>
+<pre><code class="hljs plaintext">┌─────────────────────────────────────────────────────────────────────────────┐
+│                          FLUJO DEL SISTEMA                                  │
+│                                                                             │
+│  [Usuario]                                                                  │
+│     │  CSV/JSON con datos + descripción del experimento + reglas            │
+│     ▼  en lenguaje natural                                                  │
+│                                                                             │
+│  ┌─────────────────────────────────────────────────────────────┐            │
+│  │                  LLM PIPELINE (2 pasos)                      │            │
+│  │                                                              │            │
+│  │  Paso A: ExperimentParser                                    │            │
+│  │    → identifica técnica, infiere schema de campos,          │            │
+│  │      detecta unidades y contexto científico                  │            │
+│  │                                                              │            │
+│  │  Paso B: RuleExtractor                                       │            │
+│  │    → formaliza reglas usando el schema ya conocido          │            │
+│  │      a tipos del catálogo extensible                         │            │
+│  └──────────────────────────┬──────────────────────────────────┘            │
+│                             │  ExperimentSpec                               │
+│                             │   ├── metadata (nombre, técnica, schema)      │
+│                             │   ├── measurements[]: Measurement(fields={})  │
+│                             │   └── rules[]: Rule(type, fields, params)     │
+│                             ▼                                               │
+│  ┌──────────────────────────────────────────────────────────────┐           │
+│  │                    RULE ENGINE                                │           │
+│  │   ┌──────────────────────────────────────────────────────┐   │           │
+│  │   │  Catálogo de 16 tipos de regla (ver Paso 3)          │   │           │
+│  │   │  Scope: individual | global | group                  │   │           │
+│  │   └──────────────────────────────────────────────────────┘   │           │
+│  │   evaluate(rule, measurements) → list[int] (violadores)      │           │
+│  └──────────────────────────┬─────────────────────────────────┘            │
+│                             ▼                                               │
+│  ┌──────────────────────────────────────────────────────────────┐           │
+│  │                   SOLVER ENGINE                               │           │
+│  │   ┌──────────────────┐      ┌──────────────────────────────┐ │           │
+│  │   │  CSP Solver      │      │  Simulated Annealing Solver  │ │           │
+│  │   │  (exacto, &lt;200)  │      │  (escalable, miles de pts)   │ │           │
+│  │   └──────────────────┘      └──────────────────────────────┘ │           │
+│  │   min |S| tal que D\S satisface todas las reglas hard        │           │
+│  └──────────────────────────┬─────────────────────────────────┘            │
+│                             ▼                                               │
+│  ┌──────────────────────────────────────────────────────────────┐           │
+│  │  AnomalyResult + LLM Explanation                             │           │
+│  │   ├── anomalies[]: índices + justificación semántica         │           │
+│  │   ├── clean_dataset[]                                        │           │
+│  │   ├── violations_per_rule{}                                  │           │
+│  │   └── convergence_history[] (SA)                             │           │
+│  └──────────────────────────────────────────────────────────────┘           │
+└─────────────────────────────────────────────────────────────────────────────┘</code></pre><hr>
+<h2>Paso 1 — Modelo de datos genérico y flexible</h2>
+<p><strong>Objetivo:</strong> Definir las estructuras de datos centrales y la jerarquía de clases del sistema mediante una estructura dinámica que pueda representar cualquier tipo de medición experimental sin modificar código.</p>
+<h3>1.1 Modelos de dominio</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># models.py</span>
+<span class="hljs-keyword">from</span> __future__ <span class="hljs-keyword">import</span> annotations
+<span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass, field
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Any</span>
+<span class="hljs-keyword">from</span> enum <span class="hljs-keyword">import</span> Enum
+
+
+<span class="hljs-comment"># ── Tipos de regla ────────────────────────────────────────────────────────</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RuleType</span>(<span class="hljs-title class_ inherited__">Enum</span>):
+    <span class="hljs-comment"># --- Reglas individuales (se evalúan por medición) ---</span>
+    RANGE          = <span class="hljs-string">"range"</span>          <span class="hljs-comment"># valor dentro de [min, max]</span>
+    THRESHOLD      = <span class="hljs-string">"threshold"</span>      <span class="hljs-comment"># valor OP umbral  (&gt;, &lt;, &gt;=, &lt;=, ==, !=)</span>
+    PPM_ERROR      = <span class="hljs-string">"ppm_error"</span>      <span class="hljs-comment"># |obs-teo|/teo * 1e6 &lt; tolerancia</span>
+    RATIO          = <span class="hljs-string">"ratio"</span>          <span class="hljs-comment"># campo_A / campo_B dentro de [min, max]</span>
+    INTER_FIELD    = <span class="hljs-string">"inter_field"</span>    <span class="hljs-comment"># expresión algebraica entre campos (evaluada)</span>
+    SEQUENCE_MATCH = <span class="hljs-string">"sequence_match"</span> <span class="hljs-comment"># campo string cumple regex / patrón</span>
+    UNIQUENESS     = <span class="hljs-string">"uniqueness"</span>     <span class="hljs-comment"># valor único en todo el dataset</span>
+
+    <span class="hljs-comment"># --- Reglas globales (se evalúan sobre el dataset completo) ---</span>
+    ZSCORE         = <span class="hljs-string">"zscore"</span>         <span class="hljs-comment"># |z-score| &lt; umbral  (outlier estadístico)</span>
+    IQR_OUTLIER    = <span class="hljs-string">"iqr_outlier"</span>    <span class="hljs-comment"># valor fuera de Q1-k*IQR, Q3+k*IQR</span>
+    CORRELATION    = <span class="hljs-string">"correlation"</span>    <span class="hljs-comment"># correlación Pearson entre dos campos &gt; r_min</span>
+    MONOTONIC      = <span class="hljs-string">"monotonic"</span>      <span class="hljs-comment"># subsecuencia máxima mono creciente/decreciente</span>
+    TEMPORAL_JUMP  = <span class="hljs-string">"temporal_jump"</span>  <span class="hljs-comment"># salto entre consecutivos &lt; umbral absoluto/relativo</span>
+
+    <span class="hljs-comment"># --- Reglas de grupo (se evalúan sobre subgrupos de mediciones) ---</span>
+    ISOTOPE_PATTERN  = <span class="hljs-string">"isotope_pattern"</span>   <span class="hljs-comment"># distribución isotópica vs teórica</span>
+    COVERAGE         = <span class="hljs-string">"coverage"</span>          <span class="hljs-comment"># fracción de ítems esperados presente</span>
+    CHARGE_STATE     = <span class="hljs-string">"charge_state"</span>      <span class="hljs-comment"># estado de carga válido para la masa</span>
+    MISSED_CLEAVAGES = <span class="hljs-string">"missed_cleavages"</span>  <span class="hljs-comment"># número de sitios no cortados &lt;= máx</span>
+
+
+<span class="hljs-comment"># ── Severity ─────────────────────────────────────────────────────────────</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Severity</span>(<span class="hljs-built_in">str</span>, Enum):
+    HARD = <span class="hljs-string">"hard"</span>   <span class="hljs-comment"># violación → medición definitivamente anómala (CSP constraint)</span>
+    SOFT = <span class="hljs-string">"soft"</span>   <span class="hljs-comment"># violación → penalización en función de energía SA</span>
+
+
+<span class="hljs-comment"># ── Scope de aplicación ──────────────────────────────────────────────────</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RuleScope</span>(<span class="hljs-built_in">str</span>, Enum):
+    INDIVIDUAL = <span class="hljs-string">"individual"</span>   <span class="hljs-comment"># aplica a cada medición por separado</span>
+    GLOBAL     = <span class="hljs-string">"global"</span>       <span class="hljs-comment"># aplica al dataset completo</span>
+    GROUP      = <span class="hljs-string">"group"</span>        <span class="hljs-comment"># aplica a un grupo definido por group_by</span>
+
+
+<span class="hljs-comment"># ── Regla formal ─────────────────────────────────────────────────────────</span>
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Rule</span>:
+    <span class="hljs-built_in">id</span>:           <span class="hljs-built_in">str</span>
+    rule_type:    RuleType
+    fields:       <span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>]              <span class="hljs-comment"># campos involucrados (por nombre dinámico)</span>
+    params:       <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">Any</span>]         <span class="hljs-comment"># parámetros específicos del tipo</span>
+    description:  <span class="hljs-built_in">str</span>                    <span class="hljs-comment"># texto legible (generado por LLM)</span>
+    severity:     Severity = Severity.HARD
+    scope:        RuleScope = RuleScope.INDIVIDUAL
+    group_by:     <span class="hljs-built_in">str</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>      <span class="hljs-comment"># campo para agrupar (scope=GROUP)</span>
+    weight:       <span class="hljs-built_in">float</span> = <span class="hljs-number">1.0</span>            <span class="hljs-comment"># peso en función de energía SA</span>
+
+
+<span class="hljs-comment"># ── Medición genérica ─────────────────────────────────────────────────────</span>
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Measurement</span>:
+    <span class="hljs-string">"""
+    Representación universal de una medición experimental.
+    `fields` contiene cualquier variable del experimento por nombre.
+    Soporta escalares, strings y listas (ej. espectro de fragmentos).
+    """</span>
+    index:    <span class="hljs-built_in">int</span>
+    fields:   <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">Any</span>]            <span class="hljs-comment"># {"mz": 194.08, "intensity": 5000, ...}</span>
+    raw_row:  <span class="hljs-built_in">dict</span> = field(default_factory=<span class="hljs-built_in">dict</span>)  <span class="hljs-comment"># fila original sin transformar</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">get</span>(<span class="hljs-params">self, field_name: <span class="hljs-built_in">str</span>, default: <span class="hljs-type">Any</span> = <span class="hljs-literal">None</span></span>) -&gt; <span class="hljs-type">Any</span>:
+        <span class="hljs-keyword">return</span> self.fields.get(field_name, default)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__repr__</span>(<span class="hljs-params">self</span>):
+        preview = {k: v <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> <span class="hljs-built_in">list</span>(self.fields.items())[:<span class="hljs-number">4</span>]}
+        <span class="hljs-keyword">return</span> <span class="hljs-string">f"Measurement(index=<span class="hljs-subst">{self.index}</span>, fields=<span class="hljs-subst">{preview}</span>...)"</span>
+
+
+<span class="hljs-comment"># ── Schema del experimento ────────────────────────────────────────────────</span>
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ExperimentSchema</span>:
+    <span class="hljs-string">"""
+    Describe la estructura del dataset tal como la infirió el LLM.
+    Permite que el RuleEngine sepa qué campos existen y de qué tipo son.
+    """</span>
+    fields:      <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">str</span>]          <span class="hljs-comment"># {"mz": "float", "peptide": "string", ...}</span>
+    key_field:   <span class="hljs-built_in">str</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>       <span class="hljs-comment"># campo identificador principal (ej. "peptide_id")</span>
+    group_field: <span class="hljs-built_in">str</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>       <span class="hljs-comment"># campo de agrupación natural (ej. "protein_id")</span>
+    ordered_by:  <span class="hljs-built_in">str</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>       <span class="hljs-comment"># campo de orden natural (ej. "retention_time")</span>
+
+
+<span class="hljs-comment"># ── Especificación completa del experimento ───────────────────────────────</span>
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ExperimentSpec</span>:
+    name:         <span class="hljs-built_in">str</span>
+    description:  <span class="hljs-built_in">str</span>
+    technique:    <span class="hljs-built_in">str</span>                    <span class="hljs-comment"># "MS1", "DDA", "proteomics", "metabolomics", ...</span>
+    schema:       ExperimentSchema
+    measurements: <span class="hljs-built_in">list</span>[Measurement]
+    rules:        <span class="hljs-built_in">list</span>[Rule]
+    raw_input:    <span class="hljs-built_in">str</span> = <span class="hljs-string">""</span>               <span class="hljs-comment"># texto original del usuario (para trazabilidad)</span>
+
+
+<span class="hljs-comment"># ── Resultado de la detección ─────────────────────────────────────────────</span>
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">AnomalyResult</span>:
+    anomalies:            <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]             <span class="hljs-comment"># índices de mediciones eliminadas</span>
+    clean_dataset:        <span class="hljs-built_in">list</span>[Measurement]
+    violations_per_rule:  <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]  <span class="hljs-comment"># {rule_id: [índices violadores]}</span>
+    explanations:         <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">str</span>]         <span class="hljs-comment"># {índice: texto LLM explicativo}</span>
+    solver_used:          <span class="hljs-built_in">str</span>
+    iterations:           <span class="hljs-built_in">int</span>
+    cost_history:         <span class="hljs-built_in">list</span>[<span class="hljs-built_in">float</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>
+    elapsed_seconds:      <span class="hljs-built_in">float</span> = <span class="hljs-number">0.0</span></code></pre><hr>
+<h2>Paso 2 — Pipeline LLM de dos pasos</h2>
+<p><strong>Objetivo:</strong> Separar la extracción del schema del experimento de la formalización
+de reglas. Esto permite que el segundo paso use el schema ya conocido para generar
+reglas que referencien campos reales del dataset.</p>
+<h3>2.1 Clase abstracta del agente</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># llm/base_agent.py</span>
+<span class="hljs-keyword">from</span> abc <span class="hljs-keyword">import</span> ABC, abstractmethod
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSchema, Rule, AnomalyResult, Measurement
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LLMAgent</span>(<span class="hljs-title class_ inherited__">ABC</span>):
+
+<span class="hljs-meta">    @abstractmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_experiment_context</span>(<span class="hljs-params">
+        self,
+        user_description: <span class="hljs-built_in">str</span>,
+        column_names: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>],
+        sample_rows: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]
+    </span>) -&gt; <span class="hljs-built_in">dict</span>:
+        <span class="hljs-string">"""
+        PASO A: Recibe descripción del usuario + muestra de datos.
+        Devuelve JSON con:
+          {
+            "name":        str,
+            "description": str,
+            "technique":   str,    # "MS1" | "DDA" | "proteomics" | ...
+            "schema": {
+              "fields":      {"col_name": "float|int|string|list", ...},
+              "key_field":   str | null,
+              "group_field": str | null,
+              "ordered_by":  str | null
+            }
+          }
+        """</span>
+        ...
+
+<span class="hljs-meta">    @abstractmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_rules</span>(<span class="hljs-params">
+        self,
+        user_rules_text: <span class="hljs-built_in">str</span>,
+        schema: ExperimentSchema,
+        technique: <span class="hljs-built_in">str</span>
+    </span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]:
+        <span class="hljs-string">"""
+        PASO B: Formaliza las reglas del usuario usando el schema conocido.
+        Devuelve lista de dicts con estructura Rule serializada en JSON.
+        Conoce los campos reales del dataset → puede referenciarlos correctamente.
+        """</span>
+        ...
+
+<span class="hljs-meta">    @abstractmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">explain_anomaly</span>(<span class="hljs-params">
+        self,
+        measurement: Measurement,
+        violated_rules: <span class="hljs-built_in">list</span>[Rule],
+        technique: <span class="hljs-built_in">str</span>
+    </span>) -&gt; <span class="hljs-built_in">str</span>:
+        <span class="hljs-string">"""
+        PASO C (post-solver): Explica en lenguaje natural por qué la medición
+        es anómala, usando terminología del dominio científico correcto.
+        """</span>
+        ...</code></pre><h3>2.2 System prompts especializados</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># llm/prompts.py</span>
+
+CONTEXT_EXTRACTION_PROMPT = <span class="hljs-string">"""
+Eres un experto en química analítica, espectrometría de masas y proteómica.
+El usuario te proporcionará:
+  1. Descripción textual de un experimento
+  2. Nombres de columnas de su dataset
+  3. Filas de muestra
+
+Tu tarea es identificar el tipo de experimento y el schema de los datos.
+
+Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta (sin texto extra):
+{
+  "name": "&lt;nombre corto del experimento&gt;",
+  "description": "&lt;descripción informativa&gt;",
+  "technique": "&lt;MS1|MS2|DDA|SRM|proteomics|metabolomics|isotope_labeling|MALDI|ESI|ICP-MS|other&gt;",
+  "schema": {
+    "fields": {
+      "&lt;nombre_columna&gt;": "&lt;float|int|string|list_float|list_string|bool&gt;"
+    },
+    "key_field":   "&lt;columna que identifica unívocamente cada medición, o null&gt;",
+    "group_field": "&lt;columna de agrupación natural (proteína, compuesto...), o null&gt;",
+    "ordered_by":  "&lt;columna de orden natural (tiempo, índice...), o null&gt;"
+  }
+}
+
+REGLAS DE TIPIFICACIÓN DE CAMPOS:
+- float: valores continuos (m/z, intensidad, masa, ppm, score, rt)
+- int:   enteros discretos (carga, missed cleavages, número de fragmentos)
+- string: cadenas de texto (secuencia peptídica, fórmula, identificador)
+- list_float: lista de números (espectro de fragmentos, distribución isotópica)
+- list_string: lista de textos (péptidos de una proteína, modificaciones)
+- bool: verdadero/falso (is_decoy, is_modified, is_chimeric)
+"""</span>
+
+RULE_EXTRACTION_PROMPT = <span class="hljs-string">"""
+Eres un experto en análisis de datos de espectrometría de masas y proteómica.
+El experimento es de tipo: {technique}
+Los campos disponibles en el dataset son: {fields_json}
+
+El usuario ha descrito las siguientes reglas en lenguaje natural:
+{user_rules}
+
+Formaliza CADA regla mencionada usando exactamente los nombres de campo del dataset.
+Devuelve ÚNICAMENTE una lista JSON (sin texto extra):
+[
+  {{
+    "id": "R1",
+    "rule_type": "&lt;ver catálogo abajo&gt;",
+    "fields": ["&lt;campo_involucrado_1&gt;", "&lt;campo_involucrado_2&gt;"],
+    "params": {{ ... }},
+    "description": "&lt;descripción legible&gt;",
+    "severity": "&lt;hard|soft&gt;",
+    "scope": "&lt;individual|global|group&gt;",
+    "group_by": "&lt;campo para agrupar, o null&gt;",
+    "weight": &lt;float, 1.0 por defecto&gt;
+  }}
+]
+
+CATÁLOGO DE TIPOS DE REGLA Y SUS PARAMS:
+
+individual:
+  range          → {{"min": float, "max": float}}
+  threshold      → {{"operator": "&gt;|&lt;|&gt;=|&lt;=|==|!=", "value": float}}
+  ppm_error      → {{"theoretical_field": str, "observed_field": str, "tolerance_ppm": float}}
+  ratio          → {{"numerator": str, "denominator": str, "min": float, "max": float}}
+  inter_field    → {{"expression": "&lt;expr Python, usa nombres de campo como variables&gt;",
+                     "expected": "&gt;|&lt;|==|&gt;=|&lt;=", "value": float}}
+                   Ejemplo: expression="intensity / (noise+1e-9)", expected="&gt;", value=3.0
+  sequence_match → {{"pattern": "&lt;regex&gt;", "match": true|false}}
+  uniqueness     → {{}}   (el campo no debe repetirse en el dataset)
+
+global:
+  zscore         → {{"threshold": float}}   (típico: 3.0)
+  iqr_outlier    → {{"k": float}}           (típico: 1.5)
+  correlation    → {{"field_a": str, "field_b": str, "min_r": float}}
+  monotonic      → {{"order": "increasing|decreasing"}}
+  temporal_jump  → {{"max_abs_jump": float|null, "max_rel_jump": float|null}}
+
+group:
+  isotope_pattern   → {{"theoretical_field": str, "observed_field": str,
+                        "tolerance": float, "metric": "chi2|cosine|pearson"}}
+  coverage          → {{"expected_values_field": str, "min_fraction": float}}
+  charge_state      → {{"mass_field": str, "min_z": int, "max_z": int}}
+  missed_cleavages  → {{"enzyme": "trypsin|lysc|gluc|...", "max_missed": int}}
+
+NOTA: Si una regla del usuario no encaja en ningún tipo, usa inter_field con una
+expresión Python que la capture. Si es imposible formalizarla, inclúyela como
+soft con type=inter_field y expression="0" (sin efecto pero documentada).
+"""</span>
+
+EXPLANATION_PROMPT = <span class="hljs-string">"""
+Eres un experto en {technique}.
+La siguiente medición fue identificada como anómala:
+{measurement_json}
+
+Las reglas que viola son:
+{rules_json}
+
+Explica en 3-4 oraciones por qué esta medición es anómala desde la perspectiva
+científica del experimento. Usa terminología apropiada del dominio.
+Indica el impacto que tendría conservarla en el análisis.
+"""</span></code></pre><h3>2.3 Implementación concreta: Ollama (Llama 3.2)</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># llm/ollama_agent.py</span>
+<span class="hljs-keyword">import</span> json, requests
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSchema, Rule, RuleType, RuleScope, Severity, Measurement
+<span class="hljs-keyword">from</span> llm.base_agent <span class="hljs-keyword">import</span> LLMAgent
+<span class="hljs-keyword">from</span> llm.prompts <span class="hljs-keyword">import</span> (CONTEXT_EXTRACTION_PROMPT,
+                          RULE_EXTRACTION_PROMPT,
+                          EXPLANATION_PROMPT)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">OllamaAgent</span>(<span class="hljs-title class_ inherited__">LLMAgent</span>):
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, model: <span class="hljs-built_in">str</span> = <span class="hljs-string">"llama3.2"</span>, base_url: <span class="hljs-built_in">str</span> = <span class="hljs-string">"http://localhost:11434"</span></span>):
+        self.model    = model
+        self.base_url = base_url
+
+    <span class="hljs-comment"># ── Llamada genérica al modelo ────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_chat</span>(<span class="hljs-params">self, system: <span class="hljs-built_in">str</span>, user: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">str</span>:
+        payload = {
+            <span class="hljs-string">"model"</span>: self.model,
+            <span class="hljs-string">"messages"</span>: [
+                {<span class="hljs-string">"role"</span>: <span class="hljs-string">"system"</span>, <span class="hljs-string">"content"</span>: system},
+                {<span class="hljs-string">"role"</span>: <span class="hljs-string">"user"</span>,   <span class="hljs-string">"content"</span>: user}
+            ],
+            <span class="hljs-string">"stream"</span>: <span class="hljs-literal">False</span>,
+            <span class="hljs-string">"options"</span>: {<span class="hljs-string">"temperature"</span>: <span class="hljs-number">0.1</span>}   <span class="hljs-comment"># baja temperatura → JSON más estable</span>
+        }
+        r = requests.post(<span class="hljs-string">f"<span class="hljs-subst">{self.base_url}</span>/api/chat"</span>, json=payload, timeout=<span class="hljs-number">120</span>)
+        r.raise_for_status()
+        <span class="hljs-keyword">return</span> r.json()[<span class="hljs-string">"message"</span>][<span class="hljs-string">"content"</span>]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_safe_json</span>(<span class="hljs-params">self, raw: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-type">Any</span>:
+        <span class="hljs-string">"""Extrae JSON aunque el modelo envuelva con ```json ... ```"""</span>
+        <span class="hljs-keyword">import</span> re
+        raw = raw.strip()
+        <span class="hljs-keyword">match</span> = re.search(<span class="hljs-string">r"```(?:json)?\s*([\s\S]+?)```"</span>, raw)
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">match</span>:
+            raw = <span class="hljs-keyword">match</span>.group(<span class="hljs-number">1</span>).strip()
+        <span class="hljs-keyword">return</span> json.loads(raw)
+
+    <span class="hljs-comment"># ── Paso A ────────────────────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_experiment_context</span>(<span class="hljs-params">
+        self,
+        user_description: <span class="hljs-built_in">str</span>,
+        column_names: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>],
+        sample_rows: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]
+    </span>) -&gt; <span class="hljs-built_in">dict</span>:
+        user_msg = (
+            <span class="hljs-string">f"Descripción del usuario:\n<span class="hljs-subst">{user_description}</span>\n\n"</span>
+            <span class="hljs-string">f"Columnas del dataset: <span class="hljs-subst">{column_names}</span>\n\n"</span>
+            <span class="hljs-string">f"Filas de muestra:\n<span class="hljs-subst">{json.dumps(sample_rows[:<span class="hljs-number">5</span>], ensure_ascii=<span class="hljs-literal">False</span>, indent=<span class="hljs-number">2</span>)}</span>"</span>
+        )
+        raw = self._chat(CONTEXT_EXTRACTION_PROMPT, user_msg)
+        <span class="hljs-keyword">return</span> self._safe_json(raw)
+
+    <span class="hljs-comment"># ── Paso B ────────────────────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_rules</span>(<span class="hljs-params">
+        self,
+        user_rules_text: <span class="hljs-built_in">str</span>,
+        schema: ExperimentSchema,
+        technique: <span class="hljs-built_in">str</span>
+    </span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]:
+        system = RULE_EXTRACTION_PROMPT.<span class="hljs-built_in">format</span>(
+            technique=technique,
+            fields_json=json.dumps(schema.fields, ensure_ascii=<span class="hljs-literal">False</span>),
+            user_rules=<span class="hljs-string">"{user_rules}"</span>          <span class="hljs-comment"># el placeholder real</span>
+        ).replace(<span class="hljs-string">"{user_rules}"</span>, user_rules_text)
+
+        raw = self._chat(system, user_rules_text)
+        <span class="hljs-keyword">return</span> self._safe_json(raw)
+
+    <span class="hljs-comment"># ── Paso C ────────────────────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">explain_anomaly</span>(<span class="hljs-params">
+        self,
+        measurement: Measurement,
+        violated_rules: <span class="hljs-built_in">list</span>[Rule],
+        technique: <span class="hljs-built_in">str</span>
+    </span>) -&gt; <span class="hljs-built_in">str</span>:
+        system = EXPLANATION_PROMPT.<span class="hljs-built_in">format</span>(
+            technique=technique,
+            measurement_json=<span class="hljs-string">"{measurement_json}"</span>,
+            rules_json=<span class="hljs-string">"{rules_json}"</span>
+        ).replace(
+            <span class="hljs-string">"{measurement_json}"</span>, json.dumps(measurement.fields, ensure_ascii=<span class="hljs-literal">False</span>)
+        ).replace(
+            <span class="hljs-string">"{rules_json}"</span>, json.dumps([
+                {<span class="hljs-string">"id"</span>: r.<span class="hljs-built_in">id</span>, <span class="hljs-string">"description"</span>: r.description} <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> violated_rules
+            ], ensure_ascii=<span class="hljs-literal">False</span>)
+        )
+        <span class="hljs-keyword">return</span> self._chat(system, <span class="hljs-string">"Explica la anomalía."</span>)</code></pre><h3>2.4 Implementación concreta: Anthropic (Claude)</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># llm/anthropic_agent.py</span>
+<span class="hljs-keyword">import</span> json, anthropic
+<span class="hljs-keyword">from</span> llm.base_agent <span class="hljs-keyword">import</span> LLMAgent
+<span class="hljs-keyword">from</span> llm.prompts <span class="hljs-keyword">import</span> (CONTEXT_EXTRACTION_PROMPT,
+                          RULE_EXTRACTION_PROMPT,
+                          EXPLANATION_PROMPT)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">AnthropicAgent</span>(<span class="hljs-title class_ inherited__">LLMAgent</span>):
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, model: <span class="hljs-built_in">str</span> = <span class="hljs-string">"claude-sonnet-4-6"</span>, api_key: <span class="hljs-built_in">str</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span></span>):
+        self.client = anthropic.Anthropic(api_key=api_key)
+        self.model  = model
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_chat</span>(<span class="hljs-params">self, system: <span class="hljs-built_in">str</span>, user: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">str</span>:
+        msg = self.client.messages.create(
+            model=self.model,
+            max_tokens=<span class="hljs-number">2048</span>,
+            system=system,
+            messages=[{<span class="hljs-string">"role"</span>: <span class="hljs-string">"user"</span>, <span class="hljs-string">"content"</span>: user}]
+        )
+        <span class="hljs-keyword">return</span> msg.content[<span class="hljs-number">0</span>].text
+
+    <span class="hljs-comment"># Los tres métodos son análogos a OllamaAgent — mismo _safe_json y lógica</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_experiment_context</span>(<span class="hljs-params">self, user_description, column_names, sample_rows</span>):
+        ...   <span class="hljs-comment"># igual que OllamaAgent.parse_experiment_context</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_rules</span>(<span class="hljs-params">self, user_rules_text, schema, technique</span>):
+        ...   <span class="hljs-comment"># igual que OllamaAgent.parse_rules</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">explain_anomaly</span>(<span class="hljs-params">self, measurement, violated_rules, technique</span>):
+        ...   <span class="hljs-comment"># igual que OllamaAgent.explain_anomaly</span></code></pre><h3>2.5 Fábrica y cargador de configuración</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># llm/factory.py</span>
+<span class="hljs-keyword">import</span> yaml
+<span class="hljs-keyword">from</span> llm.ollama_agent    <span class="hljs-keyword">import</span> OllamaAgent
+<span class="hljs-keyword">from</span> llm.anthropic_agent <span class="hljs-keyword">import</span> AnthropicAgent
+
+AGENTS = {
+    <span class="hljs-string">"ollama"</span>:     OllamaAgent,
+    <span class="hljs-string">"anthropic"</span>:  AnthropicAgent,
+}
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">get_agent_from_config</span>(<span class="hljs-params">config_path: <span class="hljs-built_in">str</span> = <span class="hljs-string">"config.yaml"</span></span>) -&gt; <span class="hljs-string">"LLMAgent"</span>:
+    <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(config_path) <span class="hljs-keyword">as</span> f:
+        cfg = yaml.safe_load(f)
+    provider = cfg[<span class="hljs-string">"llm"</span>][<span class="hljs-string">"provider"</span>]
+    kwargs   = cfg[<span class="hljs-string">"llm"</span>].get(<span class="hljs-string">"params"</span>, {})
+    <span class="hljs-keyword">return</span> AGENTS[provider](**kwargs)</code></pre><pre><code class="hljs yaml"><span class="hljs-comment"># config.yaml</span>
+<span class="hljs-attr">llm:</span>
+  <span class="hljs-attr">provider:</span> <span class="hljs-string">ollama</span>          <span class="hljs-comment"># "ollama" | "anthropic"</span>
+  <span class="hljs-attr">params:</span>
+    <span class="hljs-attr">model:</span> <span class="hljs-string">llama3.2</span>
+    <span class="hljs-attr">base_url:</span> <span class="hljs-string">http://localhost:11434</span>
+
+<span class="hljs-attr">solver:</span>
+  <span class="hljs-attr">default:</span> <span class="hljs-string">sa</span>               <span class="hljs-comment"># "sa" | "csp"</span>
+  <span class="hljs-attr">sa:</span>
+    <span class="hljs-attr">T_initial:</span>  <span class="hljs-number">1.0</span>
+    <span class="hljs-attr">T_final:</span>    <span class="hljs-number">0.001</span>
+    <span class="hljs-attr">cooling:</span>    <span class="hljs-number">0.995</span>
+    <span class="hljs-attr">max_iter:</span>   <span class="hljs-number">15000</span>
+    <span class="hljs-attr">alpha:</span>      <span class="hljs-number">100.0</span>       <span class="hljs-comment"># peso violaciones hard</span>
+    <span class="hljs-attr">beta:</span>       <span class="hljs-number">10.0</span>        <span class="hljs-comment"># peso violaciones soft</span>
+    <span class="hljs-attr">gamma:</span>      <span class="hljs-number">1.0</span>         <span class="hljs-comment"># peso por medición eliminada</span>
+    <span class="hljs-attr">seed:</span>       <span class="hljs-number">42</span>
+  <span class="hljs-attr">csp:</span>
+    <span class="hljs-attr">max_removals:</span> <span class="hljs-number">50</span>        <span class="hljs-comment"># límite de búsqueda (seguridad)</span>
+
+<span class="hljs-attr">benchmark:</span>
+  <span class="hljs-attr">n_instances:</span> <span class="hljs-number">20</span>
+  <span class="hljs-attr">solvers:</span> [<span class="hljs-string">csp</span>, <span class="hljs-string">sa</span>]</code></pre><hr>
+<h2>Paso 3 — Rule Engine: catálogo completo de 16 tipos</h2>
+<p><strong>Objetivo:</strong> Motor de evaluación de reglas completamente polimórfico. Cada tipo de
+regla es un método independiente que trabaja con el dict genérico <code>Measurement.fields</code>.</p>
+<pre><code class="hljs python"><span class="hljs-comment"># rules/engine.py</span>
+<span class="hljs-keyword">from</span> __future__ <span class="hljs-keyword">import</span> annotations
+<span class="hljs-keyword">import</span> math, re, statistics
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> Measurement, Rule, RuleType, RuleScope
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RuleEngine</span>:
+    <span class="hljs-string">"""
+    Evalúa violaciones de reglas sobre datasets de mediciones genéricas.
+    Soporta tres scopes: individual, global y group.
+    """</span>
+
+    <span class="hljs-comment"># ── Punto de entrada público ──────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">evaluate</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""Devuelve lista de índices de mediciones que violan la regla."""</span>
+        handler = self._handlers.get(rule.rule_type)
+        <span class="hljs-keyword">if</span> handler <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">raise</span> NotImplementedError(<span class="hljs-string">f"Tipo de regla no implementado: <span class="hljs-subst">{rule.rule_type}</span>"</span>)
+        <span class="hljs-keyword">return</span> handler(self, rule, measurements)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">all_violations</span>(<span class="hljs-params">
+        self, rules: <span class="hljs-built_in">list</span>[Rule], measurements: <span class="hljs-built_in">list</span>[Measurement]
+    </span>) -&gt; <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]:
+        <span class="hljs-keyword">return</span> {r.<span class="hljs-built_in">id</span>: self.evaluate(r, measurements) <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules}
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">is_feasible</span>(<span class="hljs-params">
+        self, rules: <span class="hljs-built_in">list</span>[Rule], measurements: <span class="hljs-built_in">list</span>[Measurement]
+    </span>) -&gt; <span class="hljs-built_in">bool</span>:
+        hard = [r <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules <span class="hljs-keyword">if</span> r.severity.value == <span class="hljs-string">"hard"</span>]
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">all</span>(<span class="hljs-built_in">len</span>(self.evaluate(r, measurements)) == <span class="hljs-number">0</span> <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> hard)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">cost</span>(<span class="hljs-params">
+        self,
+        rules: <span class="hljs-built_in">list</span>[Rule],
+        measurements: <span class="hljs-built_in">list</span>[Measurement],
+        alpha: <span class="hljs-built_in">float</span> = <span class="hljs-number">100.0</span>,
+        beta: <span class="hljs-built_in">float</span> = <span class="hljs-number">10.0</span>
+    </span>) -&gt; <span class="hljs-built_in">float</span>:
+        <span class="hljs-string">"""Función de costo para SA: suma ponderada de violaciones."""</span>
+        total = <span class="hljs-number">0.0</span>
+        <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules:
+            v = <span class="hljs-built_in">len</span>(self.evaluate(r, measurements))
+            w = r.weight * (alpha <span class="hljs-keyword">if</span> r.severity.value == <span class="hljs-string">"hard"</span> <span class="hljs-keyword">else</span> beta)
+            total += v * w
+        <span class="hljs-keyword">return</span> total
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># REGLAS INDIVIDUALES</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_range</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        lo, hi = rule.params[<span class="hljs-string">"min"</span>], rule.params[<span class="hljs-string">"max"</span>]
+        f = rule.fields[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements
+                <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> (lo &lt;= <span class="hljs-built_in">float</span>(m.get(f, lo-<span class="hljs-number">1</span>)) &lt;= hi)]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_threshold</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        ops = {<span class="hljs-string">"&gt;"</span>: <span class="hljs-keyword">lambda</span> a,b: a&gt;b, <span class="hljs-string">"&lt;"</span>: <span class="hljs-keyword">lambda</span> a,b: a&lt;b,
+               <span class="hljs-string">"&gt;="</span>: <span class="hljs-keyword">lambda</span> a,b: a&gt;=b, <span class="hljs-string">"&lt;="</span>: <span class="hljs-keyword">lambda</span> a,b: a&lt;=b,
+               <span class="hljs-string">"=="</span>: <span class="hljs-keyword">lambda</span> a,b: a==b, <span class="hljs-string">"!="</span>: <span class="hljs-keyword">lambda</span> a,b: a!=b}
+        op  = ops[rule.params[<span class="hljs-string">"operator"</span>]]
+        val = rule.params[<span class="hljs-string">"value"</span>]
+        f   = rule.fields[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements
+                <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> op(<span class="hljs-built_in">float</span>(m.get(f, <span class="hljs-number">0</span>)), val)]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_ppm_error</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""Error en partes por millón: |obs - teo| / teo * 1e6 &lt; tolerancia."""</span>
+        tol  = rule.params[<span class="hljs-string">"tolerance_ppm"</span>]
+        f_th = rule.params.get(<span class="hljs-string">"theoretical_field"</span>, rule.fields[<span class="hljs-number">0</span>])
+        f_ob = rule.params.get(<span class="hljs-string">"observed_field"</span>, rule.fields[<span class="hljs-number">1</span>] <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(rule.fields) &gt; <span class="hljs-number">1</span> <span class="hljs-keyword">else</span> rule.fields[<span class="hljs-number">0</span>])
+        result = []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            theo = <span class="hljs-built_in">float</span>(m.get(f_th, <span class="hljs-number">0</span>))
+            obs  = <span class="hljs-built_in">float</span>(m.get(f_ob, <span class="hljs-number">0</span>))
+            <span class="hljs-keyword">if</span> theo == <span class="hljs-number">0</span>:
+                result.append(m.index)
+                <span class="hljs-keyword">continue</span>
+            ppm = <span class="hljs-built_in">abs</span>(obs - theo) / <span class="hljs-built_in">abs</span>(theo) * <span class="hljs-number">1e6</span>
+            <span class="hljs-keyword">if</span> ppm &gt; tol:
+                result.append(m.index)
+        <span class="hljs-keyword">return</span> result
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_ratio</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        lo, hi  = rule.params[<span class="hljs-string">"min"</span>], rule.params[<span class="hljs-string">"max"</span>]
+        num, den = rule.params[<span class="hljs-string">"numerator"</span>], rule.params[<span class="hljs-string">"denominator"</span>]
+        result = []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            d = <span class="hljs-built_in">float</span>(m.get(den, <span class="hljs-number">0</span>))
+            <span class="hljs-keyword">if</span> d == <span class="hljs-number">0</span>:
+                result.append(m.index); <span class="hljs-keyword">continue</span>
+            r = <span class="hljs-built_in">float</span>(m.get(num, <span class="hljs-number">0</span>)) / d
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> (lo &lt;= r &lt;= hi):
+                result.append(m.index)
+        <span class="hljs-keyword">return</span> result
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_inter_field</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Evalúa una expresión algebraica sobre los campos de cada medición.
+        La expresión puede usar nombres de campo como variables Python.
+        Ejemplo: "intensity / (noise + 1e-9) &gt; 3.0"
+        """</span>
+        <span class="hljs-keyword">import</span> operator <span class="hljs-keyword">as</span> op_module
+        expr     = rule.params[<span class="hljs-string">"expression"</span>]
+        expected = rule.params[<span class="hljs-string">"expected"</span>]          <span class="hljs-comment"># "&gt;", "&lt;", "&gt;=", "&lt;=", "==", "!="</span>
+        value    = rule.params[<span class="hljs-string">"value"</span>]
+        cmp_fn   = {<span class="hljs-string">"&gt;"</span>: op_module.gt, <span class="hljs-string">"&lt;"</span>: op_module.lt,
+                    <span class="hljs-string">"&gt;="</span>: op_module.ge, <span class="hljs-string">"&lt;="</span>: op_module.le,
+                    <span class="hljs-string">"=="</span>: op_module.eq, <span class="hljs-string">"!="</span>: op_module.ne}[expected]
+        result = []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            <span class="hljs-keyword">try</span>:
+                context = {k: (<span class="hljs-built_in">float</span>(v) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(v, (<span class="hljs-built_in">int</span>, <span class="hljs-built_in">float</span>)) <span class="hljs-keyword">else</span> v)
+                           <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> m.fields.items()}
+                computed = <span class="hljs-built_in">eval</span>(expr, {<span class="hljs-string">"__builtins__"</span>: {}}, context)  <span class="hljs-comment"># noqa: S307</span>
+                <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> cmp_fn(computed, value):
+                    result.append(m.index)
+            <span class="hljs-keyword">except</span> Exception:
+                result.append(m.index)   <span class="hljs-comment"># error de evaluación = violación</span>
+        <span class="hljs-keyword">return</span> result
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_sequence_match</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        pattern   = rule.params[<span class="hljs-string">"pattern"</span>]
+        should_match = rule.params.get(<span class="hljs-string">"match"</span>, <span class="hljs-literal">True</span>)
+        f = rule.fields[<span class="hljs-number">0</span>]
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements
+                <span class="hljs-keyword">if</span> <span class="hljs-built_in">bool</span>(re.search(pattern, <span class="hljs-built_in">str</span>(m.get(f, <span class="hljs-string">""</span>)))) != should_match]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_uniqueness</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        f   = rule.fields[<span class="hljs-number">0</span>]
+        seen, dupes = {}, []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            v = m.get(f)
+            <span class="hljs-keyword">if</span> v <span class="hljs-keyword">in</span> seen:
+                dupes.append(m.index)
+                <span class="hljs-keyword">if</span> seen[v] <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> dupes:
+                    dupes.append(seen[v])
+            <span class="hljs-keyword">else</span>:
+                seen[v] = m.index
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sorted</span>(<span class="hljs-built_in">set</span>(dupes))
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># REGLAS GLOBALES</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_zscore</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        threshold = rule.params.get(<span class="hljs-string">"threshold"</span>, <span class="hljs-number">3.0</span>)
+        f     = rule.fields[<span class="hljs-number">0</span>]
+        vals  = [<span class="hljs-built_in">float</span>(m.get(f, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements]
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(vals) &lt; <span class="hljs-number">2</span>:
+            <span class="hljs-keyword">return</span> []
+        mu, sigma = statistics.mean(vals), statistics.stdev(vals)
+        <span class="hljs-keyword">if</span> sigma == <span class="hljs-number">0</span>:
+            <span class="hljs-keyword">return</span> []
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m, v <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(measurements, vals)
+                <span class="hljs-keyword">if</span> <span class="hljs-built_in">abs</span>((v - mu) / sigma) &gt; threshold]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_iqr_outlier</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        k = rule.params.get(<span class="hljs-string">"k"</span>, <span class="hljs-number">1.5</span>)
+        f = rule.fields[<span class="hljs-number">0</span>]
+        vals = <span class="hljs-built_in">sorted</span>(<span class="hljs-built_in">float</span>(m.get(f, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements)
+        n    = <span class="hljs-built_in">len</span>(vals)
+        <span class="hljs-keyword">if</span> n &lt; <span class="hljs-number">4</span>:
+            <span class="hljs-keyword">return</span> []
+        q1 = vals[n // <span class="hljs-number">4</span>]
+        q3 = vals[<span class="hljs-number">3</span> * n // <span class="hljs-number">4</span>]
+        iqr = q3 - q1
+        lo, hi = q1 - k * iqr, q3 + k * iqr
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements
+                <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> (lo &lt;= <span class="hljs-built_in">float</span>(m.get(f, lo-<span class="hljs-number">1</span>)) &lt;= hi)]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_correlation</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Verifica que la correlación de Pearson entre dos campos sea &gt;= r_min.
+        Devuelve TODOS los índices si la correlación global falla (regla global).
+        """</span>
+        r_min = rule.params[<span class="hljs-string">"min_r"</span>]
+        fa, fb = rule.params[<span class="hljs-string">"field_a"</span>], rule.params[<span class="hljs-string">"field_b"</span>]
+        a = [<span class="hljs-built_in">float</span>(m.get(fa, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements]
+        b = [<span class="hljs-built_in">float</span>(m.get(fb, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements]
+        n = <span class="hljs-built_in">len</span>(a)
+        <span class="hljs-keyword">if</span> n &lt; <span class="hljs-number">2</span>:
+            <span class="hljs-keyword">return</span> []
+        <span class="hljs-comment"># Pearson manual</span>
+        ma, mb = <span class="hljs-built_in">sum</span>(a)/n, <span class="hljs-built_in">sum</span>(b)/n
+        num = <span class="hljs-built_in">sum</span>((ai-ma)*(bi-mb) <span class="hljs-keyword">for</span> ai, bi <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(a, b))
+        denom = math.sqrt(<span class="hljs-built_in">sum</span>((ai-ma)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> ai <span class="hljs-keyword">in</span> a) * <span class="hljs-built_in">sum</span>((bi-mb)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> bi <span class="hljs-keyword">in</span> b))
+        r = num / denom <span class="hljs-keyword">if</span> denom != <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        <span class="hljs-comment"># Si la correlación global falla, identificamos outliers individuales</span>
+        <span class="hljs-keyword">if</span> r &gt;= r_min:
+            <span class="hljs-keyword">return</span> []
+        <span class="hljs-comment"># Outliers: puntos con mayor desviación de la línea de regresión</span>
+        slope = num / <span class="hljs-built_in">sum</span>((ai-ma)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> ai <span class="hljs-keyword">in</span> a) <span class="hljs-keyword">if</span> <span class="hljs-built_in">sum</span>((ai-ma)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> ai <span class="hljs-keyword">in</span> a) != <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        intercept = mb - slope * ma
+        residuals = [<span class="hljs-built_in">abs</span>(bi - (slope*ai + intercept)) <span class="hljs-keyword">for</span> ai, bi <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(a, b)]
+        threshold = statistics.mean(residuals) + <span class="hljs-number">2</span> * statistics.stdev(residuals) <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(residuals) &gt; <span class="hljs-number">1</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        <span class="hljs-keyword">return</span> [m.index <span class="hljs-keyword">for</span> m, res <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(measurements, residuals) <span class="hljs-keyword">if</span> res &gt; threshold]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_monotonic</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Encuentra el conjunto MÍNIMO de mediciones cuya eliminación
+        restaura la monotonía, usando LIS/LDS (Longest Increasing Subsequence).
+        """</span>
+        <span class="hljs-keyword">import</span> bisect
+        f = rule.fields[<span class="hljs-number">0</span>]
+        order = rule.params.get(<span class="hljs-string">"order"</span>, <span class="hljs-string">"increasing"</span>)
+        vals = [<span class="hljs-built_in">float</span>(m.get(f, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements]
+        indices = <span class="hljs-built_in">list</span>(<span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(vals)))
+
+        <span class="hljs-keyword">if</span> order == <span class="hljs-string">"decreasing"</span>:
+            vals = [-v <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> vals]
+
+        <span class="hljs-comment"># LIS con O(n log n) + reconstrucción de índices</span>
+        tails, tails_idx, parent, pos = [], [], [-<span class="hljs-number">1</span>]*<span class="hljs-built_in">len</span>(vals), [-<span class="hljs-number">1</span>]*<span class="hljs-built_in">len</span>(vals)
+        <span class="hljs-keyword">for</span> i, v <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(vals):
+            j = bisect.bisect_left(tails, v)
+            <span class="hljs-keyword">if</span> j == <span class="hljs-built_in">len</span>(tails):
+                tails.append(v); tails_idx.append(i)
+            <span class="hljs-keyword">else</span>:
+                tails[j] = v; tails_idx[j] = i
+            pos[i] = j
+            parent[i] = tails_idx[j-<span class="hljs-number">1</span>] <span class="hljs-keyword">if</span> j &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> -<span class="hljs-number">1</span>
+
+        <span class="hljs-comment"># Reconstruir índices de la LIS</span>
+        lis_set, cur = <span class="hljs-built_in">set</span>(), tails_idx[-<span class="hljs-number">1</span>]
+        <span class="hljs-keyword">while</span> cur != -<span class="hljs-number">1</span>:
+            lis_set.add(cur); cur = parent[cur]
+
+        all_idx = {m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements}
+        lis_m_indices = {measurements[i].index <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> lis_set}
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sorted</span>(all_idx - lis_m_indices)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_temporal_jump</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""Detecta saltos abruptos entre mediciones consecutivas."""</span>
+        f        = rule.fields[<span class="hljs-number">0</span>]
+        max_abs  = rule.params.get(<span class="hljs-string">"max_abs_jump"</span>)
+        max_rel  = rule.params.get(<span class="hljs-string">"max_rel_jump"</span>)
+        vals     = [<span class="hljs-built_in">float</span>(m.get(f, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements]
+        result   = []
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-built_in">len</span>(vals)):
+            diff = <span class="hljs-built_in">abs</span>(vals[i] - vals[i-<span class="hljs-number">1</span>])
+            <span class="hljs-keyword">if</span> max_abs <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> diff &gt; max_abs:
+                result.append(measurements[i].index)
+            <span class="hljs-keyword">if</span> max_rel <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> vals[i-<span class="hljs-number">1</span>] != <span class="hljs-number">0</span>:
+                <span class="hljs-keyword">if</span> diff / <span class="hljs-built_in">abs</span>(vals[i-<span class="hljs-number">1</span>]) &gt; max_rel:
+                    result.append(measurements[i].index)
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sorted</span>(<span class="hljs-built_in">set</span>(result))
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># REGLAS DE GRUPO</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_group_measurements</span>(<span class="hljs-params">
+        self, measurements: <span class="hljs-built_in">list</span>[Measurement], group_by: <span class="hljs-built_in">str</span>
+    </span>) -&gt; <span class="hljs-built_in">dict</span>[<span class="hljs-type">Any</span>, <span class="hljs-built_in">list</span>[Measurement]]:
+        groups: <span class="hljs-built_in">dict</span> = {}
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            key = m.get(group_by)
+            groups.setdefault(key, []).append(m)
+        <span class="hljs-keyword">return</span> groups
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_isotope_pattern</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Compara la distribución isotópica observada con la teórica.
+        Los grupos de mediciones que compartan el mismo ion se evalúan juntos.
+        Métrica: similitud coseno entre vectores de intensidades normalizadas.
+        """</span>
+        tol      = rule.params.get(<span class="hljs-string">"tolerance"</span>, <span class="hljs-number">0.1</span>)
+        metric   = rule.params.get(<span class="hljs-string">"metric"</span>, <span class="hljs-string">"cosine"</span>)
+        f_theo   = rule.params[<span class="hljs-string">"theoretical_field"</span>]
+        f_obs    = rule.fields[<span class="hljs-number">0</span>]
+        group_by = rule.group_by <span class="hljs-keyword">or</span> <span class="hljs-string">"isotope_group"</span>
+        groups   = self._group_measurements(measurements, group_by)
+        result   = []
+
+        <span class="hljs-keyword">for</span> grp_key, grp_meas <span class="hljs-keyword">in</span> groups.items():
+            obs_vec  = [<span class="hljs-built_in">float</span>(m.get(f_obs, <span class="hljs-number">0</span>))  <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> grp_meas]
+            theo_vec = [<span class="hljs-built_in">float</span>(m.get(f_theo, <span class="hljs-number">0</span>)) <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> grp_meas]
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-built_in">any</span>(theo_vec):
+                <span class="hljs-keyword">continue</span>
+
+            similarity = self._vector_similarity(obs_vec, theo_vec, metric)
+            <span class="hljs-keyword">if</span> similarity &lt; (<span class="hljs-number">1.0</span> - tol):
+                <span class="hljs-comment"># El grupo completo se considera anómalo si no hay match</span>
+                result.extend(m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> grp_meas)
+
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sorted</span>(<span class="hljs-built_in">set</span>(result))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_vector_similarity</span>(<span class="hljs-params">self, a: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">float</span>], b: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">float</span>], metric: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">float</span>:
+        <span class="hljs-keyword">if</span> metric == <span class="hljs-string">"cosine"</span>:
+            dot   = <span class="hljs-built_in">sum</span>(ai*bi <span class="hljs-keyword">for</span> ai, bi <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(a, b))
+            norm_a = math.sqrt(<span class="hljs-built_in">sum</span>(ai**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> ai <span class="hljs-keyword">in</span> a))
+            norm_b = math.sqrt(<span class="hljs-built_in">sum</span>(bi**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> bi <span class="hljs-keyword">in</span> b))
+            <span class="hljs-keyword">return</span> dot / (norm_a * norm_b) <span class="hljs-keyword">if</span> norm_a * norm_b &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        <span class="hljs-keyword">elif</span> metric == <span class="hljs-string">"pearson"</span>:
+            n  = <span class="hljs-built_in">len</span>(a)
+            ma = <span class="hljs-built_in">sum</span>(a)/n; mb = <span class="hljs-built_in">sum</span>(b)/n
+            num   = <span class="hljs-built_in">sum</span>((ai-ma)*(bi-mb) <span class="hljs-keyword">for</span> ai, bi <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(a, b))
+            denom = math.sqrt(<span class="hljs-built_in">sum</span>((ai-ma)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> ai <span class="hljs-keyword">in</span> a) * <span class="hljs-built_in">sum</span>((bi-mb)**<span class="hljs-number">2</span> <span class="hljs-keyword">for</span> bi <span class="hljs-keyword">in</span> b))
+            <span class="hljs-keyword">return</span> num / denom <span class="hljs-keyword">if</span> denom &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_coverage</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Verifica que al menos `min_fraction` de los valores esperados
+        estén presentes en el dataset.
+        Si falla, marca como anómalos los que tienen menor contribución.
+        """</span>
+        f_expected  = rule.params[<span class="hljs-string">"expected_values_field"</span>]
+        min_frac    = rule.params[<span class="hljs-string">"min_fraction"</span>]
+        group_by    = rule.group_by
+        groups      = self._group_measurements(measurements, group_by) <span class="hljs-keyword">if</span> group_by <span class="hljs-keyword">else</span> {<span class="hljs-literal">None</span>: measurements}
+        result      = []
+
+        <span class="hljs-keyword">for</span> grp_key, grp_meas <span class="hljs-keyword">in</span> groups.items():
+            expected_total = <span class="hljs-built_in">float</span>(grp_meas[<span class="hljs-number">0</span>].get(f_expected, <span class="hljs-built_in">len</span>(grp_meas)))
+            coverage       = <span class="hljs-built_in">len</span>(grp_meas) / <span class="hljs-built_in">max</span>(expected_total, <span class="hljs-number">1</span>)
+            <span class="hljs-keyword">if</span> coverage &lt; min_frac:
+                <span class="hljs-comment"># Marcamos los de menor intensidad como candidatos a anómalos</span>
+                f_sort  = rule.fields[<span class="hljs-number">0</span>] <span class="hljs-keyword">if</span> rule.fields <span class="hljs-keyword">else</span> <span class="hljs-string">"intensity"</span>
+                sorted_ = <span class="hljs-built_in">sorted</span>(grp_meas, key=<span class="hljs-keyword">lambda</span> m: <span class="hljs-built_in">float</span>(m.get(f_sort, <span class="hljs-number">0</span>)))
+                n_miss  = <span class="hljs-built_in">max</span>(<span class="hljs-number">1</span>, <span class="hljs-built_in">int</span>((min_frac - coverage) * expected_total))
+                result.extend(m.index <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> sorted_[:n_miss])
+
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sorted</span>(<span class="hljs-built_in">set</span>(result))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_charge_state</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Para proteómica: verifica que el estado de carga sea compatible
+        con la masa del péptido. Péptidos de mayor masa típicamente
+        tienen mayor estado de carga (regla empírica: z ≈ 1 + masa/1000).
+        """</span>
+        f_mass = rule.params.get(<span class="hljs-string">"mass_field"</span>, <span class="hljs-string">"precursor_mass"</span>)
+        min_z  = rule.params.get(<span class="hljs-string">"min_z"</span>, <span class="hljs-number">1</span>)
+        max_z  = rule.params.get(<span class="hljs-string">"max_z"</span>, <span class="hljs-number">6</span>)
+        f_z    = rule.fields[<span class="hljs-number">0</span>]
+        result = []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            z    = <span class="hljs-built_in">int</span>(m.get(f_z, <span class="hljs-number">0</span>))
+            mass = <span class="hljs-built_in">float</span>(m.get(f_mass, <span class="hljs-number">0</span>))
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> (min_z &lt;= z &lt;= max_z):
+                result.append(m.index); <span class="hljs-keyword">continue</span>
+            <span class="hljs-comment"># Heurística: z máximo esperado ≈ 1 + masa/800</span>
+            expected_max_z = <span class="hljs-built_in">max</span>(max_z, <span class="hljs-number">1</span> + <span class="hljs-built_in">int</span>(mass / <span class="hljs-number">800</span>))
+            <span class="hljs-keyword">if</span> z &gt; expected_max_z:
+                result.append(m.index)
+        <span class="hljs-keyword">return</span> result
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_check_missed_cleavages</span>(<span class="hljs-params">self, rule: Rule, measurements: <span class="hljs-built_in">list</span>[Measurement]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Cuenta sitios de corte no digeridos en la secuencia peptídica
+        usando los patrones de las enzimas más comunes.
+        """</span>
+        enzyme     = rule.params.get(<span class="hljs-string">"enzyme"</span>, <span class="hljs-string">"trypsin"</span>)
+        max_missed = rule.params.get(<span class="hljs-string">"max_missed"</span>, <span class="hljs-number">2</span>)
+        f_seq      = rule.fields[<span class="hljs-number">0</span>]
+
+        CLEAVAGE_PATTERNS = {
+            <span class="hljs-string">"trypsin"</span>:  <span class="hljs-string">r"[KR](?!P)"</span>,    <span class="hljs-comment"># K o R no seguidos de P</span>
+            <span class="hljs-string">"lysc"</span>:     <span class="hljs-string">r"K"</span>,
+            <span class="hljs-string">"gluc"</span>:     <span class="hljs-string">r"[DE]"</span>,
+            <span class="hljs-string">"chymotrypsin"</span>: <span class="hljs-string">r"[FYWL](?!P)"</span>
+        }
+        pattern = CLEAVAGE_PATTERNS.get(enzyme, <span class="hljs-string">r"[KR]"</span>)
+        result  = []
+        <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> measurements:
+            seq    = <span class="hljs-built_in">str</span>(m.get(f_seq, <span class="hljs-string">""</span>))
+            missed = <span class="hljs-built_in">len</span>(re.findall(pattern, seq[:-<span class="hljs-number">1</span>]))  <span class="hljs-comment"># no contar el C-terminal</span>
+            <span class="hljs-keyword">if</span> missed &gt; max_missed:
+                result.append(m.index)
+        <span class="hljs-keyword">return</span> result
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># Dispatcher</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_handlers</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">return</span> {
+            RuleType.RANGE:             self._check_range,
+            RuleType.THRESHOLD:         self._check_threshold,
+            RuleType.PPM_ERROR:         self._check_ppm_error,
+            RuleType.RATIO:             self._check_ratio,
+            RuleType.INTER_FIELD:       self._check_inter_field,
+            RuleType.SEQUENCE_MATCH:    self._check_sequence_match,
+            RuleType.UNIQUENESS:        self._check_uniqueness,
+            RuleType.ZSCORE:            self._check_zscore,
+            RuleType.IQR_OUTLIER:       self._check_iqr_outlier,
+            RuleType.CORRELATION:       self._check_correlation,
+            RuleType.MONOTONIC:         self._check_monotonic,
+            RuleType.TEMPORAL_JUMP:     self._check_temporal_jump,
+            RuleType.ISOTOPE_PATTERN:   self._check_isotope_pattern,
+            RuleType.COVERAGE:          self._check_coverage,
+            RuleType.CHARGE_STATE:      self._check_charge_state,
+            RuleType.MISSED_CLEAVAGES:  self._check_missed_cleavages,
+        }</code></pre><h3>3.1 Cargador de reglas (JSON → Rule[])</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># rules/loader.py</span>
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> Rule, RuleType, Severity, RuleScope
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">load_rules</span>(<span class="hljs-params">rules_json: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]</span>) -&gt; <span class="hljs-built_in">list</span>[Rule]:
+    result = []
+    <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules_json:
+        result.append(Rule(
+            <span class="hljs-built_in">id</span>=r[<span class="hljs-string">"id"</span>],
+            rule_type=RuleType(r[<span class="hljs-string">"rule_type"</span>]),
+            fields=r.get(<span class="hljs-string">"fields"</span>, []),
+            params=r.get(<span class="hljs-string">"params"</span>, {}),
+            description=r.get(<span class="hljs-string">"description"</span>, <span class="hljs-string">""</span>),
+            severity=Severity(r.get(<span class="hljs-string">"severity"</span>, <span class="hljs-string">"hard"</span>)),
+            scope=RuleScope(r.get(<span class="hljs-string">"scope"</span>, <span class="hljs-string">"individual"</span>)),
+            group_by=r.get(<span class="hljs-string">"group_by"</span>),
+            weight=<span class="hljs-built_in">float</span>(r.get(<span class="hljs-string">"weight"</span>, <span class="hljs-number">1.0</span>))
+        ))
+    <span class="hljs-keyword">return</span> result</code></pre><hr>
+<h2>Paso 4 — Solvers: CSP y Simulated Annealing (modelo genérico)</h2>
+<p><strong>Objetivo:</strong> Ambos solvers trabajan exclusivamente con la interfaz genérica de
+<code>Measurement.fields</code> y el <code>RuleEngine</code>. El cambio de solver no requiere modificar
+nada más del sistema.</p>
+<h3>4.1 Interfaz abstracta</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># solvers/base_solver.py</span>
+<span class="hljs-keyword">from</span> abc <span class="hljs-keyword">import</span> ABC, abstractmethod
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSpec, AnomalyResult
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">AnomalySolver</span>(<span class="hljs-title class_ inherited__">ABC</span>):
+<span class="hljs-meta">    @abstractmethod</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">solve</span>(<span class="hljs-params">self, spec: ExperimentSpec</span>) -&gt; AnomalyResult:
+        ...</code></pre><h3>4.2 CSP con Branch-and-Bound y poda por violaciones mínimas</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># solvers/csp_solver.py</span>
+<span class="hljs-string">"""
+OPCIÓN A — CSP Branch-and-Bound
+Garantiza el subconjunto MÍNIMO de eliminaciones.
+Recomendado para: n &lt; 200, verificación de optimalidad, referencia de benchmark.
+
+Estrategia de poda:
+  1. Pre-análisis: mediciones que violan alguna regla hard individualmente
+     son candidatas obligatorias (se exploran primero).
+  2. El árbol se recorre en orden de tamaño creciente del conjunto a eliminar.
+  3. Se detiene al encontrar la primera solución factible (mínima por construcción).
+"""</span>
+<span class="hljs-keyword">from</span> itertools <span class="hljs-keyword">import</span> combinations
+<span class="hljs-keyword">import</span> time
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSpec, AnomalyResult
+<span class="hljs-keyword">from</span> rules.engine <span class="hljs-keyword">import</span> RuleEngine
+<span class="hljs-keyword">from</span> solvers.base_solver <span class="hljs-keyword">import</span> AnomalySolver
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">CSPSolver</span>(<span class="hljs-title class_ inherited__">AnomalySolver</span>):
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, max_removals: <span class="hljs-built_in">int</span> = <span class="hljs-number">50</span></span>):
+        self.engine = RuleEngine()
+        self.max_removals = max_removals   <span class="hljs-comment"># límite de seguridad</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_mandatory_removals</span>(<span class="hljs-params">self, spec: ExperimentSpec</span>) -&gt; <span class="hljs-built_in">set</span>[<span class="hljs-built_in">int</span>]:
+        <span class="hljs-string">"""
+        Mediciones que violan TODAS las reglas hard solas, sin depender
+        de otras mediciones. Son candidatas de eliminación segura.
+        """</span>
+        mandatory = <span class="hljs-built_in">set</span>()
+        <span class="hljs-keyword">for</span> rule <span class="hljs-keyword">in</span> [r <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> spec.rules <span class="hljs-keyword">if</span> r.severity.value == <span class="hljs-string">"hard"</span>]:
+            <span class="hljs-keyword">if</span> rule.scope.value == <span class="hljs-string">"individual"</span>:
+                v = self.engine.evaluate(rule, spec.measurements)
+                <span class="hljs-comment"># Violadores que no pueden salvarse sin eliminar otros</span>
+                mandatory.update(v)
+        <span class="hljs-keyword">return</span> mandatory
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">solve</span>(<span class="hljs-params">self, spec: ExperimentSpec</span>) -&gt; AnomalyResult:
+        t0 = time.perf_counter()
+        measurements = spec.measurements
+        n     = <span class="hljs-built_in">len</span>(measurements)
+        iters = <span class="hljs-number">0</span>
+
+        <span class="hljs-comment"># Pre-análisis: identificar candidatos forzados</span>
+        forced = <span class="hljs-built_in">sorted</span>(self._mandatory_removals(spec))
+
+        <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n + <span class="hljs-number">1</span>):
+            <span class="hljs-keyword">if</span> k &gt; self.max_removals:
+                <span class="hljs-keyword">break</span>
+            <span class="hljs-comment"># Priorizar combinaciones que incluyan los candidatos forzados</span>
+            <span class="hljs-keyword">for</span> to_remove <span class="hljs-keyword">in</span> combinations(<span class="hljs-built_in">range</span>(n), k):
+                iters += <span class="hljs-number">1</span>
+                to_remove_set = <span class="hljs-built_in">set</span>(to_remove)
+                candidates = [m <span class="hljs-keyword">for</span> i, m <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(measurements) <span class="hljs-keyword">if</span> i <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> to_remove_set]
+                <span class="hljs-keyword">if</span> self.engine.is_feasible(spec.rules, candidates):
+                    anomaly_indices = [measurements[i].index <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> to_remove]
+                    <span class="hljs-keyword">return</span> AnomalyResult(
+                        anomalies=anomaly_indices,
+                        clean_dataset=candidates,
+                        violations_per_rule=self.engine.all_violations(spec.rules, candidates),
+                        explanations={},
+                        solver_used=<span class="hljs-string">"CSP-BranchBound"</span>,
+                        iterations=iters,
+                        elapsed_seconds=time.perf_counter() - t0
+                    )
+
+        <span class="hljs-keyword">raise</span> RuntimeError(
+            <span class="hljs-string">f"No se encontró solución factible eliminando ≤ <span class="hljs-subst">{self.max_removals}</span> mediciones. "</span>
+            <span class="hljs-string">"Revisa las reglas o usa el solver SA con restricciones soft."</span>
+        )</code></pre><h3>4.3 Simulated Annealing generalizado <em>(recomendado)</em></h3>
+<pre><code class="hljs python"><span class="hljs-comment"># solvers/sa_solver.py</span>
+<span class="hljs-string">"""
+OPCIÓN B — Simulated Annealing (RECOMENDADO)
+Escala a datasets grandes. Encuentra soluciones de alta calidad en segundos.
+
+Función de energía:
+  E(S) = α * Σ(violaciones_hard * peso) 
+       + β * Σ(violaciones_soft * peso)
+       + γ * |mediciones_eliminadas|
+
+El término γ * |eliminadas| es el que fuerza la minimización del subconjunto.
+
+Operadores de vecindad:
+  - flip(i):   activa/desactiva medición i  (exploración)
+  - swap(i,j): intercambia estados de i y j (explotación)
+
+Schedule de temperatura:
+  Cooling geométrico: T(t) = T0 * cooling^t
+"""</span>
+<span class="hljs-keyword">import</span> math, random, time
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSpec, AnomalyResult
+<span class="hljs-keyword">from</span> rules.engine <span class="hljs-keyword">import</span> RuleEngine
+<span class="hljs-keyword">from</span> solvers.base_solver <span class="hljs-keyword">import</span> AnomalySolver
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">SimulatedAnnealingSolver</span>(<span class="hljs-title class_ inherited__">AnomalySolver</span>):
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        T_initial: <span class="hljs-built_in">float</span>  = <span class="hljs-number">1.0</span>,
+        T_final:   <span class="hljs-built_in">float</span>  = <span class="hljs-number">0.001</span>,
+        cooling:   <span class="hljs-built_in">float</span>  = <span class="hljs-number">0.995</span>,
+        max_iter:  <span class="hljs-built_in">int</span>    = <span class="hljs-number">15_000</span>,
+        alpha:     <span class="hljs-built_in">float</span>  = <span class="hljs-number">100.0</span>,
+        beta:      <span class="hljs-built_in">float</span>  = <span class="hljs-number">10.0</span>,
+        gamma:     <span class="hljs-built_in">float</span>  = <span class="hljs-number">1.0</span>,
+        swap_prob: <span class="hljs-built_in">float</span>  = <span class="hljs-number">0.2</span>,    <span class="hljs-comment"># probabilidad de usar swap en lugar de flip</span>
+        seed:      <span class="hljs-built_in">int</span> | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>
+    </span>):
+        self.T_initial = T_initial
+        self.T_final   = T_final
+        self.cooling   = cooling
+        self.max_iter  = max_iter
+        self.alpha     = alpha
+        self.beta      = beta
+        self.gamma     = gamma
+        self.swap_prob = swap_prob
+        self.engine    = RuleEngine()
+        <span class="hljs-keyword">if</span> seed <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+            random.seed(seed)
+
+    <span class="hljs-comment"># ── Función de energía ────────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_energy</span>(<span class="hljs-params">self, mask: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>], spec: ExperimentSpec</span>) -&gt; <span class="hljs-built_in">float</span>:
+        active = [m <span class="hljs-keyword">for</span> m, keep <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(spec.measurements, mask) <span class="hljs-keyword">if</span> keep]
+        rule_cost = self.engine.cost(
+            spec.rules, active, alpha=self.alpha, beta=self.beta
+        )
+        removal_cost = self.gamma * mask.count(<span class="hljs-literal">False</span>)
+        <span class="hljs-keyword">return</span> rule_cost + removal_cost
+
+    <span class="hljs-comment"># ── Operadores de vecindad ────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_flip</span>(<span class="hljs-params">self, mask: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]:
+        new = mask.copy()
+        i = random.randrange(<span class="hljs-built_in">len</span>(mask))
+        new[i] = <span class="hljs-keyword">not</span> new[i]
+        <span class="hljs-keyword">return</span> new
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_swap</span>(<span class="hljs-params">self, mask: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]:
+        new = mask.copy()
+        i, j = random.sample(<span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(mask)), <span class="hljs-number">2</span>)
+        new[i], new[j] = new[j], new[i]
+        <span class="hljs-keyword">return</span> new
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_neighbor</span>(<span class="hljs-params">self, mask: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]</span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">bool</span>]:
+        <span class="hljs-keyword">return</span> self._swap(mask) <span class="hljs-keyword">if</span> random.random() &lt; self.swap_prob <span class="hljs-keyword">else</span> self._flip(mask)
+
+    <span class="hljs-comment"># ── Bucle principal ───────────────────────────────────────────────</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">solve</span>(<span class="hljs-params">self, spec: ExperimentSpec</span>) -&gt; AnomalyResult:
+        t0 = time.perf_counter()
+        n  = <span class="hljs-built_in">len</span>(spec.measurements)
+
+        <span class="hljs-comment"># Estado inicial: conservar todas las mediciones</span>
+        current = [<span class="hljs-literal">True</span>] * n
+        e_curr  = self._energy(current, spec)
+        best    = current.copy()
+        e_best  = e_curr
+        T       = self.T_initial
+        history = [e_curr]
+
+        <span class="hljs-keyword">for</span> it <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(self.max_iter):
+            <span class="hljs-keyword">if</span> T &lt; self.T_final:
+                <span class="hljs-keyword">break</span>
+
+            neighbor = self._neighbor(current)
+            e_nbr    = self._energy(neighbor, spec)
+            delta    = e_nbr - e_curr
+
+            <span class="hljs-keyword">if</span> delta &lt; <span class="hljs-number">0</span> <span class="hljs-keyword">or</span> random.random() &lt; math.exp(-delta / <span class="hljs-built_in">max</span>(T, <span class="hljs-number">1e-10</span>)):
+                current = neighbor
+                e_curr  = e_nbr
+
+            <span class="hljs-keyword">if</span> e_curr &lt; e_best:
+                e_best = e_curr
+                best   = current.copy()
+
+            T *= self.cooling
+            <span class="hljs-keyword">if</span> it % <span class="hljs-number">500</span> == <span class="hljs-number">0</span>:
+                history.append(e_best)
+
+        anomalies   = [spec.measurements[i].index <span class="hljs-keyword">for</span> i, k <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(best) <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> k]
+        clean       = [m <span class="hljs-keyword">for</span> m, k <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(spec.measurements, best) <span class="hljs-keyword">if</span> k]
+
+        <span class="hljs-keyword">return</span> AnomalyResult(
+            anomalies=anomalies,
+            clean_dataset=clean,
+            violations_per_rule=self.engine.all_violations(spec.rules, clean),
+            explanations={},
+            solver_used=<span class="hljs-string">"SimulatedAnnealing"</span>,
+            iterations=it + <span class="hljs-number">1</span>,
+            cost_history=history,
+            elapsed_seconds=time.perf_counter() - t0
+        )</code></pre><h3>4.4 Fábrica de solvers</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># solvers/factory.py</span>
+<span class="hljs-keyword">import</span> yaml
+<span class="hljs-keyword">from</span> solvers.csp_solver <span class="hljs-keyword">import</span> CSPSolver
+<span class="hljs-keyword">from</span> solvers.sa_solver  <span class="hljs-keyword">import</span> SimulatedAnnealingSolver
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">get_solver</span>(<span class="hljs-params">name: <span class="hljs-built_in">str</span>, config_path: <span class="hljs-built_in">str</span> = <span class="hljs-string">"config.yaml"</span></span>) -&gt; <span class="hljs-string">"AnomalySolver"</span>:
+    <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(config_path) <span class="hljs-keyword">as</span> f:
+        cfg = yaml.safe_load(f)[<span class="hljs-string">"solver"</span>]
+    <span class="hljs-keyword">if</span> name == <span class="hljs-string">"csp"</span>:
+        <span class="hljs-keyword">return</span> CSPSolver(**cfg.get(<span class="hljs-string">"csp"</span>, {}))
+    <span class="hljs-keyword">if</span> name == <span class="hljs-string">"sa"</span>:
+        <span class="hljs-keyword">return</span> SimulatedAnnealingSolver(**cfg.get(<span class="hljs-string">"sa"</span>, {}))
+    <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">f"Solver desconocido: <span class="hljs-subst">{name}</span>"</span>)</code></pre><hr>
+<h2>Paso 5 — Simulador multi-experimento</h2>
+<p><strong>Objetivo:</strong> Generar instancias de prueba para los 4 tipos de experimento más
+comunes en espectrometría de masas y proteómica. Cada tipo inyecta anomalías
+específicas de su dominio.</p>
+<pre><code class="hljs python"><span class="hljs-comment"># simulation/generator.py</span>
+<span class="hljs-string">"""
+Genera datasets sintéticos para los siguientes tipos de experimento:
+  - MS1:        espectro de masas de baja resolución (survey scan)
+  - DDA:        identificación de péptidos por MS/MS
+  - Proteomics: cuantificación de proteínas (label-free / SILAC)
+  - Metabolomics: perfiles metabólicos
+"""</span>
+<span class="hljs-keyword">import</span> numpy <span class="hljs-keyword">as</span> np
+<span class="hljs-keyword">import</span> json
+<span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> asdict
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> Measurement
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MassSpecSimulator</span>:
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, seed: <span class="hljs-built_in">int</span> = <span class="hljs-number">42</span></span>):
+        np.random.seed(seed)
+        self.rng = np.random.default_rng(seed)
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># MS1: espectro de masas simple</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">generate_ms1</span>(<span class="hljs-params">
+        self,
+        n: <span class="hljs-built_in">int</span> = <span class="hljs-number">150</span>,
+        mz_range: <span class="hljs-built_in">tuple</span> = (<span class="hljs-params"><span class="hljs-number">100</span>, <span class="hljs-number">1000</span></span>),
+        anomaly_rate: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.10</span>,
+    </span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">list</span>[Measurement], <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]:
+        <span class="hljs-string">"""
+        Genera un espectro MS1 con picos distribuidos en el rango m/z.
+        Anomalías posibles: fuera de rango, intensidad negativa, spike, señal-ruido bajo.
+        """</span>
+        measurements, anomaly_idx = [], []
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n):
+            mz        = self.rng.uniform(*mz_range)
+            intensity = <span class="hljs-built_in">float</span>(self.rng.exponential(<span class="hljs-number">10000</span>))
+            noise     = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">100</span>, <span class="hljs-number">500</span>))
+            rt        = <span class="hljs-built_in">float</span>(i * <span class="hljs-number">0.1</span> + self.rng.normal(<span class="hljs-number">0</span>, <span class="hljs-number">0.05</span>))
+            is_anomaly = self.rng.random() &lt; anomaly_rate
+            atype = <span class="hljs-literal">None</span>
+            <span class="hljs-keyword">if</span> is_anomaly:
+                atype = self.rng.choice([<span class="hljs-string">"out_of_range_mz"</span>, <span class="hljs-string">"negative_intensity"</span>,
+                                          <span class="hljs-string">"spike"</span>, <span class="hljs-string">"low_snr"</span>])
+                <span class="hljs-keyword">if</span> atype == <span class="hljs-string">"out_of_range_mz"</span>:
+                    mz = <span class="hljs-built_in">float</span>(self.rng.choice([-<span class="hljs-number">50.0</span>, <span class="hljs-number">1200.0</span>]))
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"negative_intensity"</span>:
+                    intensity = -<span class="hljs-built_in">abs</span>(intensity)
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"spike"</span>:
+                    intensity *= <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">100</span>, <span class="hljs-number">500</span>))
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"low_snr"</span>:
+                    intensity = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">0</span>, noise * <span class="hljs-number">0.5</span>))
+                anomaly_idx.append(i)
+
+            measurements.append(Measurement(
+                index=i,
+                fields={
+                    <span class="hljs-string">"mz"</span>:        <span class="hljs-built_in">round</span>(mz, <span class="hljs-number">4</span>),
+                    <span class="hljs-string">"intensity"</span>: <span class="hljs-built_in">round</span>(intensity, <span class="hljs-number">2</span>),
+                    <span class="hljs-string">"noise"</span>:     <span class="hljs-built_in">round</span>(noise, <span class="hljs-number">2</span>),
+                    <span class="hljs-string">"snr"</span>:       <span class="hljs-built_in">round</span>(intensity / <span class="hljs-built_in">max</span>(noise, <span class="hljs-number">1</span>), <span class="hljs-number">3</span>),
+                    <span class="hljs-string">"rt"</span>:        <span class="hljs-built_in">round</span>(rt, <span class="hljs-number">3</span>),
+                },
+                raw_row={<span class="hljs-string">"anomaly_type"</span>: atype <span class="hljs-keyword">or</span> <span class="hljs-string">"none"</span>}
+            ))
+        <span class="hljs-keyword">return</span> measurements, anomaly_idx
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># DDA: Data-Dependent Acquisition (proteómica por fragmentación)</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    PEPTIDE_DB = [
+        (<span class="hljs-string">"PEPTIDE"</span>,    <span class="hljs-number">799.36</span>, <span class="hljs-number">2</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"SAMPLEK"</span>,    <span class="hljs-number">686.37</span>, <span class="hljs-number">1</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"ACDEFGHIK"</span>, <span class="hljs-number">1017.48</span>, <span class="hljs-number">2</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"LNQFAVR"</span>,   <span class="hljs-number">947.51</span>, <span class="hljs-number">2</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"MGQIFVK"</span>,   <span class="hljs-number">804.46</span>, <span class="hljs-number">1</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"TITLEVEPSDTIENVK"</span>, <span class="hljs-number">1762.90</span>, <span class="hljs-number">3</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"ALELAGNSK"</span>,  <span class="hljs-number">896.48</span>, <span class="hljs-number">2</span>, <span class="hljs-string">"trypsin"</span>),
+        (<span class="hljs-string">"IINEPTAAAIAYGR"</span>, <span class="hljs-number">1463.79</span>, <span class="hljs-number">3</span>, <span class="hljs-string">"trypsin"</span>),
+    ]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">generate_dda</span>(<span class="hljs-params">
+        self,
+        n: <span class="hljs-built_in">int</span> = <span class="hljs-number">200</span>,
+        anomaly_rate: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.10</span>,
+    </span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">list</span>[Measurement], <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]:
+        <span class="hljs-string">"""
+        Genera identificaciones peptídicas de un experimento DDA.
+        Anomalías: alto error en masa (ppm), carga inválida, missed cleavages excesivos,
+        score bajo, tiempo de retención anómalo.
+        """</span>
+        measurements, anomaly_idx = [], []
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n):
+            peptide, mass, z, enzyme = self.PEPTIDE_DB[i % <span class="hljs-built_in">len</span>(self.PEPTIDE_DB)]
+            theo_mz   = (mass + z * <span class="hljs-number">1.00728</span>) / z
+            obs_mz    = theo_mz + self.rng.normal(<span class="hljs-number">0</span>, <span class="hljs-number">0.003</span>)
+            ppm_error = <span class="hljs-built_in">abs</span>(obs_mz - theo_mz) / theo_mz * <span class="hljs-number">1e6</span>
+            score     = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">30</span>, <span class="hljs-number">200</span>))
+            rt        = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">5</span>, <span class="hljs-number">90</span>))
+            missed    = <span class="hljs-built_in">int</span>(self.rng.choice([<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>], p=[<span class="hljs-number">0.7</span>, <span class="hljs-number">0.2</span>, <span class="hljs-number">0.1</span>]))
+
+            is_anomaly = self.rng.random() &lt; anomaly_rate
+            atype = <span class="hljs-literal">None</span>
+            <span class="hljs-keyword">if</span> is_anomaly:
+                atype = self.rng.choice([<span class="hljs-string">"high_ppm"</span>, <span class="hljs-string">"invalid_charge"</span>,
+                                          <span class="hljs-string">"low_score"</span>, <span class="hljs-string">"high_missed_cleavages"</span>])
+                <span class="hljs-keyword">if</span> atype == <span class="hljs-string">"high_ppm"</span>:
+                    obs_mz   += self.rng.uniform(<span class="hljs-number">0.05</span>, <span class="hljs-number">0.2</span>) * self.rng.choice([-<span class="hljs-number">1</span>,<span class="hljs-number">1</span>])
+                    ppm_error = <span class="hljs-built_in">abs</span>(obs_mz - theo_mz) / theo_mz * <span class="hljs-number">1e6</span>
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"invalid_charge"</span>:
+                    z = <span class="hljs-built_in">int</span>(self.rng.choice([<span class="hljs-number">0</span>, <span class="hljs-number">7</span>, <span class="hljs-number">8</span>]))
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"low_score"</span>:
+                    score = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">1</span>, <span class="hljs-number">15</span>))
+                <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"high_missed_cleavages"</span>:
+                    missed = <span class="hljs-built_in">int</span>(self.rng.choice([<span class="hljs-number">3</span>, <span class="hljs-number">4</span>, <span class="hljs-number">5</span>]))
+                anomaly_idx.append(i)
+
+            measurements.append(Measurement(
+                index=i,
+                fields={
+                    <span class="hljs-string">"peptide_sequence"</span>: peptide,
+                    <span class="hljs-string">"precursor_mz"</span>:     <span class="hljs-built_in">round</span>(<span class="hljs-built_in">float</span>(obs_mz), <span class="hljs-number">5</span>),
+                    <span class="hljs-string">"theoretical_mz"</span>:   <span class="hljs-built_in">round</span>(theo_mz, <span class="hljs-number">5</span>),
+                    <span class="hljs-string">"ppm_error"</span>:        <span class="hljs-built_in">round</span>(ppm_error, <span class="hljs-number">3</span>),
+                    <span class="hljs-string">"charge"</span>:           z,
+                    <span class="hljs-string">"score"</span>:            <span class="hljs-built_in">round</span>(score, <span class="hljs-number">2</span>),
+                    <span class="hljs-string">"retention_time"</span>:   <span class="hljs-built_in">round</span>(rt, <span class="hljs-number">2</span>),
+                    <span class="hljs-string">"missed_cleavages"</span>: missed,
+                    <span class="hljs-string">"mass"</span>:             <span class="hljs-built_in">round</span>(mass, <span class="hljs-number">4</span>),
+                },
+                raw_row={<span class="hljs-string">"anomaly_type"</span>: atype <span class="hljs-keyword">or</span> <span class="hljs-string">"none"</span>}
+            ))
+        <span class="hljs-keyword">return</span> measurements, anomaly_idx
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># Proteómica cuantitativa (label-free)</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">generate_proteomics</span>(<span class="hljs-params">
+        self,
+        n_proteins: <span class="hljs-built_in">int</span> = <span class="hljs-number">50</span>,
+        peptides_per_protein: <span class="hljs-built_in">int</span> = <span class="hljs-number">5</span>,
+        anomaly_rate: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.10</span>,
+    </span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">list</span>[Measurement], <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]:
+        <span class="hljs-string">"""
+        Genera cuantificaciones de péptidos/proteínas.
+        Anomalías: ratio de intensidad extremo, cobertura insuficiente,
+        ratio SILAC inválido.
+        """</span>
+        measurements, anomaly_idx = [], []
+        idx = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n_proteins):
+            prot_id       = <span class="hljs-string">f"PROT_<span class="hljs-subst">{p:04d}</span>"</span>
+            n_pep         = <span class="hljs-built_in">int</span>(self.rng.integers(<span class="hljs-number">2</span>, peptides_per_protein + <span class="hljs-number">1</span>))
+            expected_peps = peptides_per_protein
+
+            <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n_pep):
+                intensity_A = <span class="hljs-built_in">float</span>(self.rng.exponential(<span class="hljs-number">1e7</span>))
+                intensity_B = <span class="hljs-built_in">float</span>(self.rng.exponential(<span class="hljs-number">1e7</span>))
+                ratio       = intensity_A / <span class="hljs-built_in">max</span>(intensity_B, <span class="hljs-number">1</span>)
+                coverage    = <span class="hljs-built_in">round</span>(n_pep / expected_peps, <span class="hljs-number">2</span>)
+
+                is_anomaly = self.rng.random() &lt; anomaly_rate
+                atype = <span class="hljs-literal">None</span>
+                <span class="hljs-keyword">if</span> is_anomaly:
+                    atype = self.rng.choice([<span class="hljs-string">"extreme_ratio"</span>, <span class="hljs-string">"zero_intensity"</span>,
+                                              <span class="hljs-string">"duplicate_peptide"</span>])
+                    <span class="hljs-keyword">if</span> atype == <span class="hljs-string">"extreme_ratio"</span>:
+                        ratio = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">50</span>, <span class="hljs-number">500</span>))
+                    <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"zero_intensity"</span>:
+                        intensity_A = <span class="hljs-number">0.0</span>
+                    <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"duplicate_peptide"</span>:
+                        <span class="hljs-keyword">pass</span>   <span class="hljs-comment"># se marcará después por regla uniqueness</span>
+                    anomaly_idx.append(idx)
+
+                measurements.append(Measurement(
+                    index=idx,
+                    fields={
+                        <span class="hljs-string">"protein_id"</span>:      prot_id,
+                        <span class="hljs-string">"peptide_index"</span>:   j,
+                        <span class="hljs-string">"intensity_A"</span>:     <span class="hljs-built_in">round</span>(intensity_A, <span class="hljs-number">2</span>),
+                        <span class="hljs-string">"intensity_B"</span>:     <span class="hljs-built_in">round</span>(intensity_B, <span class="hljs-number">2</span>),
+                        <span class="hljs-string">"ratio"</span>:           <span class="hljs-built_in">round</span>(ratio, <span class="hljs-number">4</span>),
+                        <span class="hljs-string">"log2_ratio"</span>:      <span class="hljs-built_in">round</span>(<span class="hljs-built_in">float</span>(np.log2(<span class="hljs-built_in">max</span>(ratio, <span class="hljs-number">1e-9</span>))), <span class="hljs-number">4</span>),
+                        <span class="hljs-string">"coverage"</span>:        coverage,
+                        <span class="hljs-string">"expected_peptides"</span>: expected_peps,
+                    },
+                    raw_row={<span class="hljs-string">"anomaly_type"</span>: atype <span class="hljs-keyword">or</span> <span class="hljs-string">"none"</span>, <span class="hljs-string">"protein"</span>: prot_id}
+                ))
+                idx += <span class="hljs-number">1</span>
+
+        <span class="hljs-keyword">return</span> measurements, anomaly_idx
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># Isótopos (patrón isotópico)</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">generate_isotope_pattern</span>(<span class="hljs-params">
+        self,
+        n_compounds: <span class="hljs-built_in">int</span> = <span class="hljs-number">30</span>,
+        isotopes_per_compound: <span class="hljs-built_in">int</span> = <span class="hljs-number">5</span>,
+        anomaly_rate: <span class="hljs-built_in">float</span> = <span class="hljs-number">0.10</span>,
+    </span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">list</span>[Measurement], <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>]]:
+        <span class="hljs-string">"""
+        Genera distribuciones isotópicas para comparar con teoría.
+        Anomalías: inversión del patrón, intensidad teórica incorrecta.
+        """</span>
+        <span class="hljs-comment"># Patrón teórico normalizado (ej. monoistópico dominante)</span>
+        THEORETICAL = [<span class="hljs-number">1.0</span>, <span class="hljs-number">0.55</span>, <span class="hljs-number">0.18</span>, <span class="hljs-number">0.04</span>, <span class="hljs-number">0.006</span>]
+
+        measurements, anomaly_idx = [], []
+        idx = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n_compounds):
+            compound_id = <span class="hljs-string">f"CPD_<span class="hljs-subst">{c:03d}</span>"</span>
+            base_mz     = <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">200</span>, <span class="hljs-number">800</span>))
+            <span class="hljs-keyword">for</span> iso <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(isotopes_per_compound):
+                theo_rel  = THEORETICAL[iso] <span class="hljs-keyword">if</span> iso &lt; <span class="hljs-built_in">len</span>(THEORETICAL) <span class="hljs-keyword">else</span> <span class="hljs-number">0.001</span>
+                obs_rel   = theo_rel * <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">0.9</span>, <span class="hljs-number">1.1</span>))
+
+                is_anomaly = self.rng.random() &lt; anomaly_rate
+                atype = <span class="hljs-literal">None</span>
+                <span class="hljs-keyword">if</span> is_anomaly:
+                    atype = self.rng.choice([<span class="hljs-string">"pattern_inversion"</span>, <span class="hljs-string">"intensity_spike"</span>])
+                    <span class="hljs-keyword">if</span> atype == <span class="hljs-string">"pattern_inversion"</span>:
+                        obs_rel = THEORETICAL[-(iso+<span class="hljs-number">1</span>)] * <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">0.9</span>, <span class="hljs-number">1.1</span>))
+                    <span class="hljs-keyword">elif</span> atype == <span class="hljs-string">"intensity_spike"</span>:
+                        obs_rel *= <span class="hljs-built_in">float</span>(self.rng.uniform(<span class="hljs-number">5</span>, <span class="hljs-number">20</span>))
+                    anomaly_idx.append(idx)
+
+                measurements.append(Measurement(
+                    index=idx,
+                    fields={
+                        <span class="hljs-string">"compound_id"</span>:          compound_id,
+                        <span class="hljs-string">"isotope_index"</span>:        iso,
+                        <span class="hljs-string">"mz"</span>:                   <span class="hljs-built_in">round</span>(base_mz + iso * <span class="hljs-number">1.003355</span>, <span class="hljs-number">5</span>),
+                        <span class="hljs-string">"observed_intensity"</span>:   <span class="hljs-built_in">round</span>(obs_rel, <span class="hljs-number">6</span>),
+                        <span class="hljs-string">"theoretical_intensity"</span>:<span class="hljs-built_in">round</span>(theo_rel, <span class="hljs-number">6</span>),
+                    },
+                    raw_row={<span class="hljs-string">"anomaly_type"</span>: atype <span class="hljs-keyword">or</span> <span class="hljs-string">"none"</span>}
+                ))
+                idx += <span class="hljs-number">1</span>
+
+        <span class="hljs-keyword">return</span> measurements, anomaly_idx
+
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-comment"># Lote para benchmarking</span>
+    <span class="hljs-comment"># ═══════════════════════════════════════════════════════════════════</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">generate_batch</span>(<span class="hljs-params">
+        self,
+        experiment_types: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+        anomaly_rates: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">float</span>] | <span class="hljs-literal">None</span> = <span class="hljs-literal">None</span>,
+    </span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]:
+        types = experiment_types <span class="hljs-keyword">or</span> [<span class="hljs-string">"ms1"</span>, <span class="hljs-string">"dda"</span>, <span class="hljs-string">"proteomics"</span>, <span class="hljs-string">"isotope"</span>]
+        rates = anomaly_rates    <span class="hljs-keyword">or</span> [<span class="hljs-number">0.05</span>, <span class="hljs-number">0.10</span>, <span class="hljs-number">0.20</span>, <span class="hljs-number">0.30</span>]
+        generators = {
+            <span class="hljs-string">"ms1"</span>:        self.generate_ms1,
+            <span class="hljs-string">"dda"</span>:        self.generate_dda,
+            <span class="hljs-string">"proteomics"</span>: self.generate_proteomics,
+            <span class="hljs-string">"isotope"</span>:    self.generate_isotope_pattern,
+        }
+        instances = []
+        <span class="hljs-keyword">for</span> exp_type <span class="hljs-keyword">in</span> types:
+            gen = generators[exp_type]
+            <span class="hljs-keyword">for</span> rate <span class="hljs-keyword">in</span> rates:
+                meas, gt = gen(anomaly_rate=rate)
+                instances.append({
+                    <span class="hljs-string">"experiment_type"</span>: exp_type,
+                    <span class="hljs-string">"anomaly_rate"</span>:    rate,
+                    <span class="hljs-string">"measurements"</span>:    meas,
+                    <span class="hljs-string">"ground_truth"</span>:    gt,
+                })
+        <span class="hljs-keyword">return</span> instances
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">save_instances</span>(<span class="hljs-params">self, instances: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>], path: <span class="hljs-built_in">str</span> = <span class="hljs-string">"simulation/instances/"</span></span>):
+        <span class="hljs-keyword">import</span> os
+        os.makedirs(path, exist_ok=<span class="hljs-literal">True</span>)
+        <span class="hljs-keyword">for</span> i, inst <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(instances):
+            fname = <span class="hljs-string">f"<span class="hljs-subst">{path}</span><span class="hljs-subst">{inst[<span class="hljs-string">'experiment_type'</span>]}</span>_ar<span class="hljs-subst">{<span class="hljs-built_in">int</span>(inst[<span class="hljs-string">'anomaly_rate'</span>]*<span class="hljs-number">100</span>):02d}</span>_<span class="hljs-subst">{i}</span>.json"</span>
+            serializable = {
+                <span class="hljs-string">"experiment_type"</span>: inst[<span class="hljs-string">"experiment_type"</span>],
+                <span class="hljs-string">"anomaly_rate"</span>:    inst[<span class="hljs-string">"anomaly_rate"</span>],
+                <span class="hljs-string">"ground_truth"</span>:    inst[<span class="hljs-string">"ground_truth"</span>],
+                <span class="hljs-string">"measurements"</span>: [
+                    {<span class="hljs-string">"index"</span>: m.index, <span class="hljs-string">"fields"</span>: m.fields, <span class="hljs-string">"raw_row"</span>: m.raw_row}
+                    <span class="hljs-keyword">for</span> m <span class="hljs-keyword">in</span> inst[<span class="hljs-string">"measurements"</span>]
+                ]
+            }
+            <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(fname, <span class="hljs-string">"w"</span>) <span class="hljs-keyword">as</span> f:
+                json.dump(serializable, f, indent=<span class="hljs-number">2</span>, ensure_ascii=<span class="hljs-literal">False</span>)</code></pre><hr>
+<h2>Paso 6 — Evaluación, benchmark y análisis</h2>
+<p><strong>Objetivo:</strong> Comparar CSP vs SA en múltiples configuraciones y tipos de experimento,
+generando las tablas y gráficas requeridas por la asignatura.</p>
+<h3>6.1 Métricas de evaluación</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># evaluation/metrics.py</span>
+<span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass
+<span class="hljs-keyword">import</span> math
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EvalMetrics</span>:
+    precision:       <span class="hljs-built_in">float</span>
+    recall:          <span class="hljs-built_in">float</span>
+    f1:              <span class="hljs-built_in">float</span>
+    min_removal_pct: <span class="hljs-built_in">float</span>   <span class="hljs-comment"># % de mediciones eliminadas</span>
+    time_seconds:    <span class="hljs-built_in">float</span>
+    iterations:      <span class="hljs-built_in">int</span>
+    feasible:        <span class="hljs-built_in">bool</span>    <span class="hljs-comment"># ¿el resultado satisface todas las reglas hard?</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">compute_metrics</span>(<span class="hljs-params">
+    anomalies_detected: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>],
+    ground_truth:       <span class="hljs-built_in">list</span>[<span class="hljs-built_in">int</span>],
+    n_total:            <span class="hljs-built_in">int</span>,
+    time_s:             <span class="hljs-built_in">float</span>,
+    iterations:         <span class="hljs-built_in">int</span>,
+    feasible:           <span class="hljs-built_in">bool</span>
+</span>) -&gt; EvalMetrics:
+    gt  = <span class="hljs-built_in">set</span>(ground_truth)
+    det = <span class="hljs-built_in">set</span>(anomalies_detected)
+    tp  = <span class="hljs-built_in">len</span>(gt &amp; det)
+    fp  = <span class="hljs-built_in">len</span>(det - gt)
+    fn  = <span class="hljs-built_in">len</span>(gt - det)
+
+    precision = tp / (tp + fp) <span class="hljs-keyword">if</span> (tp + fp) &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0.0</span>
+    recall    = tp / (tp + fn) <span class="hljs-keyword">if</span> (tp + fn) &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0.0</span>
+    f1 = (<span class="hljs-number">2</span> * precision * recall / (precision + recall)
+          <span class="hljs-keyword">if</span> (precision + recall) &gt; <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0.0</span>)
+
+    <span class="hljs-keyword">return</span> EvalMetrics(
+        precision=<span class="hljs-built_in">round</span>(precision, <span class="hljs-number">4</span>),
+        recall=<span class="hljs-built_in">round</span>(recall, <span class="hljs-number">4</span>),
+        f1=<span class="hljs-built_in">round</span>(f1, <span class="hljs-number">4</span>),
+        min_removal_pct=<span class="hljs-built_in">round</span>(<span class="hljs-built_in">len</span>(det) / n_total * <span class="hljs-number">100</span>, <span class="hljs-number">2</span>),
+        time_seconds=<span class="hljs-built_in">round</span>(time_s, <span class="hljs-number">4</span>),
+        iterations=iterations,
+        feasible=feasible
+    )</code></pre><h3>6.2 Runner de benchmark</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># evaluation/benchmark.py</span>
+<span class="hljs-string">"""
+Configuraciones a comparar:
+
+  SA-base   α=100  β=10   γ=1   cooling=0.995
+  SA-strict α=200  β=5    γ=2   cooling=0.998  (penaliza más hard)
+  SA-soft   α=50   β=50   γ=1   cooling=0.990  (equilibra hard y soft)
+  CSP       exacto  (solo instancias pequeñas n≤100)
+"""</span>
+<span class="hljs-keyword">import</span> pandas <span class="hljs-keyword">as</span> pd
+<span class="hljs-keyword">import</span> time
+<span class="hljs-keyword">from</span> models <span class="hljs-keyword">import</span> ExperimentSpec, ExperimentSchema
+<span class="hljs-keyword">from</span> rules.loader <span class="hljs-keyword">import</span> load_rules
+<span class="hljs-keyword">from</span> solvers.factory <span class="hljs-keyword">import</span> get_solver
+<span class="hljs-keyword">from</span> rules.engine <span class="hljs-keyword">import</span> RuleEngine
+<span class="hljs-keyword">from</span> evaluation.metrics <span class="hljs-keyword">import</span> compute_metrics, EvalMetrics
+
+SA_CONFIGS = {
+    <span class="hljs-string">"SA-base"</span>:   {<span class="hljs-string">"alpha"</span>: <span class="hljs-number">100</span>, <span class="hljs-string">"beta"</span>: <span class="hljs-number">10</span>,  <span class="hljs-string">"gamma"</span>: <span class="hljs-number">1</span>, <span class="hljs-string">"cooling"</span>: <span class="hljs-number">0.995</span>},
+    <span class="hljs-string">"SA-strict"</span>: {<span class="hljs-string">"alpha"</span>: <span class="hljs-number">200</span>, <span class="hljs-string">"beta"</span>: <span class="hljs-number">5</span>,   <span class="hljs-string">"gamma"</span>: <span class="hljs-number">2</span>, <span class="hljs-string">"cooling"</span>: <span class="hljs-number">0.998</span>},
+    <span class="hljs-string">"SA-soft"</span>:   {<span class="hljs-string">"alpha"</span>: <span class="hljs-number">50</span>,  <span class="hljs-string">"beta"</span>: <span class="hljs-number">50</span>,  <span class="hljs-string">"gamma"</span>: <span class="hljs-number">1</span>, <span class="hljs-string">"cooling"</span>: <span class="hljs-number">0.990</span>},
+}
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">run_benchmark</span>(<span class="hljs-params">
+    instances: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>],
+    rules_per_type: <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]],   <span class="hljs-comment"># {experiment_type: [rule_dicts]}</span>
+    include_csp_for_small: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">True</span>,
+    small_threshold: <span class="hljs-built_in">int</span> = <span class="hljs-number">100</span>
+</span>) -&gt; pd.DataFrame:
+    engine  = RuleEngine()
+    records = []
+
+    <span class="hljs-keyword">for</span> inst <span class="hljs-keyword">in</span> instances:
+        exp_type = inst[<span class="hljs-string">"experiment_type"</span>]
+        meas     = inst[<span class="hljs-string">"measurements"</span>]
+        gt       = inst[<span class="hljs-string">"ground_truth"</span>]
+        rules    = load_rules(rules_per_type.get(exp_type, []))
+
+        schema = ExperimentSchema(
+            fields={k: <span class="hljs-string">"float"</span> <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> meas[<span class="hljs-number">0</span>].fields <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(meas[<span class="hljs-number">0</span>].get(k), <span class="hljs-built_in">float</span>)}
+        )
+        spec = ExperimentSpec(
+            name=exp_type, description=<span class="hljs-string">"Benchmark"</span>,
+            technique=exp_type, schema=schema,
+            measurements=meas, rules=rules
+        )
+
+        <span class="hljs-comment"># ── SA configs ───────────────────────────────────────────────</span>
+        <span class="hljs-keyword">for</span> cfg_name, sa_params <span class="hljs-keyword">in</span> SA_CONFIGS.items():
+            <span class="hljs-keyword">from</span> solvers.sa_solver <span class="hljs-keyword">import</span> SimulatedAnnealingSolver
+            solver = SimulatedAnnealingSolver(**sa_params, max_iter=<span class="hljs-number">15000</span>, seed=<span class="hljs-number">42</span>)
+            t0     = time.perf_counter()
+            result = solver.solve(spec)
+            elapsed = time.perf_counter() - t0
+
+            metrics = compute_metrics(
+                result.anomalies, gt, <span class="hljs-built_in">len</span>(meas),
+                elapsed, result.iterations,
+                engine.is_feasible(rules, result.clean_dataset)
+            )
+            records.append({
+                <span class="hljs-string">"exp_type"</span>: exp_type, <span class="hljs-string">"anomaly_rate"</span>: inst[<span class="hljs-string">"anomaly_rate"</span>],
+                <span class="hljs-string">"solver"</span>: cfg_name, **<span class="hljs-built_in">vars</span>(metrics)
+            })
+
+        <span class="hljs-comment"># ── CSP para instancias pequeñas ─────────────────────────────</span>
+        <span class="hljs-keyword">if</span> include_csp_for_small <span class="hljs-keyword">and</span> <span class="hljs-built_in">len</span>(meas) &lt;= small_threshold:
+            <span class="hljs-keyword">from</span> solvers.csp_solver <span class="hljs-keyword">import</span> CSPSolver
+            solver = CSPSolver(max_removals=<span class="hljs-number">30</span>)
+            t0     = time.perf_counter()
+            <span class="hljs-keyword">try</span>:
+                result  = solver.solve(spec)
+                elapsed = time.perf_counter() - t0
+                metrics = compute_metrics(
+                    result.anomalies, gt, <span class="hljs-built_in">len</span>(meas),
+                    elapsed, result.iterations,
+                    engine.is_feasible(rules, result.clean_dataset)
+                )
+                records.append({
+                    <span class="hljs-string">"exp_type"</span>: exp_type, <span class="hljs-string">"anomaly_rate"</span>: inst[<span class="hljs-string">"anomaly_rate"</span>],
+                    <span class="hljs-string">"solver"</span>: <span class="hljs-string">"CSP"</span>, **<span class="hljs-built_in">vars</span>(metrics)
+                })
+            <span class="hljs-keyword">except</span> RuntimeError:
+                <span class="hljs-keyword">pass</span>   <span class="hljs-comment"># CSP no converge: no se añade registro</span>
+
+    <span class="hljs-keyword">return</span> pd.DataFrame(records)</code></pre><h3>6.3 Gráficas de análisis</h3>
+<pre><code class="hljs python"><span class="hljs-comment"># evaluation/plots.py</span>
+<span class="hljs-string">"""
+Genera las 4 visualizaciones requeridas:
+  1. Curva de convergencia SA por instancia
+  2. Heatmap F1: solver × anomaly_rate
+  3. Boxplot de tiempo: CSP vs SA
+  4. Tabla resumen agregada
+"""</span>
+<span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+<span class="hljs-keyword">import</span> seaborn <span class="hljs-keyword">as</span> sns
+<span class="hljs-keyword">import</span> pandas <span class="hljs-keyword">as</span> pd
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">plot_convergence</span>(<span class="hljs-params">cost_histories: <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">list</span>[<span class="hljs-built_in">float</span>]], title: <span class="hljs-built_in">str</span> = <span class="hljs-string">""</span></span>):
+    fig, ax = plt.subplots(figsize=(<span class="hljs-number">10</span>, <span class="hljs-number">5</span>))
+    <span class="hljs-keyword">for</span> cfg, history <span class="hljs-keyword">in</span> cost_histories.items():
+        ax.plot(history, label=cfg)
+    ax.set_xlabel(<span class="hljs-string">"Checkpoint (cada 500 iteraciones)"</span>)
+    ax.set_ylabel(<span class="hljs-string">"Energía (E)"</span>)
+    ax.set_title(<span class="hljs-string">f"Convergencia SA — <span class="hljs-subst">{title}</span>"</span>)
+    ax.legend()
+    plt.tight_layout()
+    plt.savefig(<span class="hljs-string">f"results/convergence_<span class="hljs-subst">{title.replace(<span class="hljs-string">' '</span>,<span class="hljs-string">'_'</span>)}</span>.png"</span>, dpi=<span class="hljs-number">150</span>)
+    plt.close()
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">plot_f1_heatmap</span>(<span class="hljs-params">df: pd.DataFrame</span>):
+    pivot = df.pivot_table(values=<span class="hljs-string">"f1"</span>, index=<span class="hljs-string">"solver"</span>, columns=<span class="hljs-string">"anomaly_rate"</span>, aggfunc=<span class="hljs-string">"mean"</span>)
+    fig, ax = plt.subplots(figsize=(<span class="hljs-number">10</span>, <span class="hljs-number">5</span>))
+    sns.heatmap(pivot, annot=<span class="hljs-literal">True</span>, fmt=<span class="hljs-string">".3f"</span>, cmap=<span class="hljs-string">"RdYlGn"</span>, ax=ax, vmin=<span class="hljs-number">0</span>, vmax=<span class="hljs-number">1</span>)
+    ax.set_title(<span class="hljs-string">"F1 Score: solver × tasa de anomalías"</span>)
+    plt.tight_layout()
+    plt.savefig(<span class="hljs-string">"results/heatmap_f1.png"</span>, dpi=<span class="hljs-number">150</span>)
+    plt.close()
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">plot_time_boxplot</span>(<span class="hljs-params">df: pd.DataFrame</span>):
+    fig, ax = plt.subplots(figsize=(<span class="hljs-number">8</span>, <span class="hljs-number">5</span>))
+    df.boxplot(column=<span class="hljs-string">"time_seconds"</span>, by=<span class="hljs-string">"solver"</span>, ax=ax)
+    ax.set_title(<span class="hljs-string">"Tiempo de ejecución por solver"</span>)
+    ax.set_xlabel(<span class="hljs-string">"Solver"</span>)
+    ax.set_ylabel(<span class="hljs-string">"Tiempo (s)"</span>)
+    plt.suptitle(<span class="hljs-string">""</span>)
+    plt.tight_layout()
+    plt.savefig(<span class="hljs-string">"results/time_boxplot.png"</span>, dpi=<span class="hljs-number">150</span>)
+    plt.close()
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">summary_table</span>(<span class="hljs-params">df: pd.DataFrame</span>) -&gt; pd.DataFrame:
+    <span class="hljs-keyword">return</span> (df.groupby([<span class="hljs-string">"solver"</span>, <span class="hljs-string">"exp_type"</span>])
+              .agg({<span class="hljs-string">"f1"</span>: <span class="hljs-string">"mean"</span>, <span class="hljs-string">"precision"</span>: <span class="hljs-string">"mean"</span>, <span class="hljs-string">"recall"</span>: <span class="hljs-string">"mean"</span>,
+                    <span class="hljs-string">"time_seconds"</span>: <span class="hljs-string">"mean"</span>, <span class="hljs-string">"feasible"</span>: <span class="hljs-string">"mean"</span>})
+              .<span class="hljs-built_in">round</span>(<span class="hljs-number">4</span>)
+              .reset_index())</code></pre><hr>
+<h2>Paso 7 — Pipeline principal y CLI</h2>
+<p><strong>Objetivo:</strong> Integrar todos los módulos en un único punto de entrada.</p>
+<pre><code class="hljs python"><span class="hljs-comment"># main.py</span>
+<span class="hljs-string">"""
+Uso:
+  python main.py --input experimento.csv --description desc.txt --rules rules.txt
+  python main.py --benchmark --n-instances 20
+  python main.py --input data.csv --description desc.txt --rules rules.txt --solver csp
+"""</span>
+<span class="hljs-keyword">import</span> argparse, json, csv, sys
+<span class="hljs-keyword">from</span> llm.factory     <span class="hljs-keyword">import</span> get_agent_from_config
+<span class="hljs-keyword">from</span> rules.loader    <span class="hljs-keyword">import</span> load_rules
+<span class="hljs-keyword">from</span> solvers.factory <span class="hljs-keyword">import</span> get_solver
+<span class="hljs-keyword">from</span> rules.engine    <span class="hljs-keyword">import</span> RuleEngine
+<span class="hljs-keyword">from</span> models          <span class="hljs-keyword">import</span> Measurement, ExperimentSpec, ExperimentSchema
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">load_csv</span>(<span class="hljs-params">path: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>], <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>], <span class="hljs-built_in">list</span>[Measurement]]:
+    rows = []
+    <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(path) <span class="hljs-keyword">as</span> f:
+        reader = csv.DictReader(f)
+        <span class="hljs-keyword">for</span> i, row <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(reader):
+            rows.append(row)
+    columns = <span class="hljs-built_in">list</span>(rows[<span class="hljs-number">0</span>].keys()) <span class="hljs-keyword">if</span> rows <span class="hljs-keyword">else</span> []
+    <span class="hljs-comment"># Convertir a Measurement genérico (auto-cast float/int/str)</span>
+    measurements = []
+    <span class="hljs-keyword">for</span> i, row <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(rows):
+        fields = {}
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> row.items():
+            <span class="hljs-keyword">try</span>:    fields[k] = <span class="hljs-built_in">float</span>(v)
+            <span class="hljs-keyword">except</span> ValueError: fields[k] = v
+        measurements.append(Measurement(index=i, fields=fields, raw_row=row))
+    <span class="hljs-keyword">return</span> columns, rows[:<span class="hljs-number">5</span>], measurements
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">pipeline</span>(<span class="hljs-params">args</span>):
+    agent = get_agent_from_config()
+
+    <span class="hljs-comment"># ── 1. Cargar datos ──────────────────────────────────────────────</span>
+    columns, sample, measurements = load_csv(args.<span class="hljs-built_in">input</span>)
+    user_description = <span class="hljs-built_in">open</span>(args.description).read()
+    user_rules_text  = <span class="hljs-built_in">open</span>(args.rules).read()
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"🔬 Paso A: analizando contexto del experimento..."</span>)
+    context = agent.parse_experiment_context(user_description, columns, sample)
+
+    schema = ExperimentSchema(**context[<span class="hljs-string">"schema"</span>])
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"   Técnica detectada: <span class="hljs-subst">{context[<span class="hljs-string">'technique'</span>]}</span>"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"   Campos: <span class="hljs-subst">{<span class="hljs-built_in">list</span>(schema.fields.keys())}</span>"</span>)
+
+    <span class="hljs-comment"># ── 2. Formalizar reglas ─────────────────────────────────────────</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"📋 Paso B: formalizando reglas..."</span>)
+    rules_json = agent.parse_rules(user_rules_text, schema, context[<span class="hljs-string">"technique"</span>])
+    rules      = load_rules(rules_json)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"   <span class="hljs-subst">{<span class="hljs-built_in">len</span>(rules)}</span> reglas formalizadas:"</span>)
+    <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f"   [<span class="hljs-subst">{r.severity.value.upper()}</span>] <span class="hljs-subst">{r.<span class="hljs-built_in">id</span>}</span>: <span class="hljs-subst">{r.description}</span>"</span>)
+
+    <span class="hljs-comment"># ── 3. Resolver ──────────────────────────────────────────────────</span>
+    spec = ExperimentSpec(
+        name=context[<span class="hljs-string">"name"</span>],
+        description=context[<span class="hljs-string">"description"</span>],
+        technique=context[<span class="hljs-string">"technique"</span>],
+        schema=schema,
+        measurements=measurements,
+        rules=rules,
+        raw_input=user_description
+    )
+
+    solver_name = args.solver <span class="hljs-keyword">or</span> <span class="hljs-string">"sa"</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"\n⚙️  Resolviendo con <span class="hljs-subst">{solver_name.upper()}</span> (<span class="hljs-subst">{<span class="hljs-built_in">len</span>(measurements)}</span> mediciones)..."</span>)
+    solver = get_solver(solver_name)
+    result = solver.solve(spec)
+
+    <span class="hljs-comment"># ── 4. Explicar anomalías ────────────────────────────────────────</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"\n💬 Paso C: generando explicaciones..."</span>)
+    engine = RuleEngine()
+    <span class="hljs-keyword">for</span> idx <span class="hljs-keyword">in</span> result.anomalies[:<span class="hljs-number">10</span>]:   <span class="hljs-comment"># limitar a 10 para no saturar el LLM</span>
+        m           = measurements[idx]
+        v_rule_ids  = [rid <span class="hljs-keyword">for</span> rid, violators <span class="hljs-keyword">in</span> result.violations_per_rule.items()
+                       <span class="hljs-keyword">if</span> idx <span class="hljs-keyword">in</span> violators]
+        v_rules     = [r <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rules <span class="hljs-keyword">if</span> r.<span class="hljs-built_in">id</span> <span class="hljs-keyword">in</span> v_rule_ids]
+        explanation = agent.explain_anomaly(m, v_rules, context[<span class="hljs-string">"technique"</span>])
+        result.explanations[idx] = explanation
+
+    <span class="hljs-comment"># ── 5. Reporte ───────────────────────────────────────────────────</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"\n<span class="hljs-subst">{<span class="hljs-string">'='</span>*<span class="hljs-number">60</span>}</span>"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"Experimento: <span class="hljs-subst">{spec.name}</span>"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"Técnica:     <span class="hljs-subst">{spec.technique}</span>"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"Mediciones:  <span class="hljs-subst">{<span class="hljs-built_in">len</span>(measurements)}</span> totales, <span class="hljs-subst">{<span class="hljs-built_in">len</span>(result.anomalies)}</span> anómalas"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"Solver:      <span class="hljs-subst">{result.solver_used}</span> (<span class="hljs-subst">{result.iterations}</span> iter, <span class="hljs-subst">{result.elapsed_seconds:<span class="hljs-number">.2</span>f}</span>s)"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"\nAnomалías detectadas (índices): <span class="hljs-subst">{result.anomalies}</span>"</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f"\nViolaciones por regla:"</span>)
+    <span class="hljs-keyword">for</span> rid, v <span class="hljs-keyword">in</span> result.violations_per_rule.items():
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f"  <span class="hljs-subst">{rid}</span>: <span class="hljs-subst">{<span class="hljs-built_in">len</span>(v)}</span> violaciones"</span>)
+    <span class="hljs-keyword">if</span> result.explanations:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f"\nExplicaciones (primeras 3):"</span>)
+        <span class="hljs-keyword">for</span> idx, exp <span class="hljs-keyword">in</span> <span class="hljs-built_in">list</span>(result.explanations.items())[:<span class="hljs-number">3</span>]:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f"  [<span class="hljs-subst">{idx}</span>] <span class="hljs-subst">{exp}</span>\n"</span>)
+
+    <span class="hljs-comment"># Guardar resultado</span>
+    output = {
+        <span class="hljs-string">"experiment"</span>: context,
+        <span class="hljs-string">"anomalies"</span>: result.anomalies,
+        <span class="hljs-string">"violations_per_rule"</span>: result.violations_per_rule,
+        <span class="hljs-string">"explanations"</span>: result.explanations,
+        <span class="hljs-string">"solver"</span>: result.solver_used,
+        <span class="hljs-string">"iterations"</span>: result.iterations,
+        <span class="hljs-string">"elapsed_seconds"</span>: result.elapsed_seconds,
+    }
+    <span class="hljs-keyword">with</span> <span class="hljs-built_in">open</span>(<span class="hljs-string">"results/result.json"</span>, <span class="hljs-string">"w"</span>) <span class="hljs-keyword">as</span> f:
+        json.dump(output, f, indent=<span class="hljs-number">2</span>, ensure_ascii=<span class="hljs-literal">False</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"✅ Resultado guardado en results/result.json"</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">benchmark_mode</span>(<span class="hljs-params">args</span>):
+    <span class="hljs-keyword">from</span> simulation.generator <span class="hljs-keyword">import</span> MassSpecSimulator
+    <span class="hljs-keyword">from</span> evaluation.benchmark <span class="hljs-keyword">import</span> run_benchmark
+    <span class="hljs-keyword">from</span> evaluation.plots <span class="hljs-keyword">import</span> plot_f1_heatmap, plot_time_boxplot, summary_table
+    <span class="hljs-keyword">import</span> os
+    os.makedirs(<span class="hljs-string">"results"</span>, exist_ok=<span class="hljs-literal">True</span>)
+
+    sim       = MassSpecSimulator(seed=<span class="hljs-number">42</span>)
+    instances = sim.generate_batch()
+
+    <span class="hljs-comment"># Reglas de referencia por tipo de experimento</span>
+    REFERENCE_RULES = {
+        <span class="hljs-string">"ms1"</span>: [
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R1"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"range"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"mz"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"min"</span>:<span class="hljs-number">50</span>,<span class="hljs-string">"max"</span>:<span class="hljs-number">1100</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"m/z en rango válido"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R2"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"threshold"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"intensity"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"operator"</span>:<span class="hljs-string">"&gt;="</span>,<span class="hljs-string">"value"</span>:<span class="hljs-number">0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Intensidad no negativa"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R3"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"inter_field"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"intensity"</span>,<span class="hljs-string">"noise"</span>],
+             <span class="hljs-string">"params"</span>:{<span class="hljs-string">"expression"</span>:<span class="hljs-string">"intensity / (noise + 1e-9)"</span>,<span class="hljs-string">"expected"</span>:<span class="hljs-string">"&gt;="</span>,<span class="hljs-string">"value"</span>:<span class="hljs-number">3.0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"S/N &gt;= 3"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.5</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R4"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"zscore"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"intensity"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"threshold"</span>:<span class="hljs-number">3.5</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Sin spikes de intensidad"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"global"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+        ],
+        <span class="hljs-string">"dda"</span>: [
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R1"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"ppm_error"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"observed_mz"</span>,<span class="hljs-string">"theoretical_mz"</span>],
+             <span class="hljs-string">"params"</span>:{<span class="hljs-string">"theoretical_field"</span>:<span class="hljs-string">"theoretical_mz"</span>,<span class="hljs-string">"observed_field"</span>:<span class="hljs-string">"precursor_mz"</span>,<span class="hljs-string">"tolerance_ppm"</span>:<span class="hljs-number">10.0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Error de masa &lt; 10 ppm"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">2.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R2"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"range"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"charge"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"min"</span>:<span class="hljs-number">1</span>,<span class="hljs-string">"max"</span>:<span class="hljs-number">6</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Carga 1-6"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R3"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"threshold"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"score"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"operator"</span>:<span class="hljs-string">"&gt;="</span>,<span class="hljs-string">"value"</span>:<span class="hljs-number">20.0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Score &gt;= 20"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R4"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"missed_cleavages"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"peptide_sequence"</span>],
+             <span class="hljs-string">"params"</span>:{<span class="hljs-string">"enzyme"</span>:<span class="hljs-string">"trypsin"</span>,<span class="hljs-string">"max_missed"</span>:<span class="hljs-number">2</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"≤ 2 missed cleavages"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"group"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-string">"peptide_sequence"</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">0.5</span>},
+        ],
+        <span class="hljs-string">"proteomics"</span>: [
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R1"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"threshold"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"intensity_A"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"operator"</span>:<span class="hljs-string">"&gt;"</span>,<span class="hljs-string">"value"</span>:<span class="hljs-number">0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Intensidad A positiva"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R2"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"range"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"log2_ratio"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"min"</span>:-<span class="hljs-number">5</span>,<span class="hljs-string">"max"</span>:<span class="hljs-number">5</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"log2(ratio) en rango razonable"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R3"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"iqr_outlier"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"ratio"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"k"</span>:<span class="hljs-number">1.5</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Sin outliers de ratio (IQR)"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"soft"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"global"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+        ],
+        <span class="hljs-string">"isotope"</span>: [
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R1"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"threshold"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"observed_intensity"</span>],<span class="hljs-string">"params"</span>:{<span class="hljs-string">"operator"</span>:<span class="hljs-string">"&gt;="</span>,<span class="hljs-string">"value"</span>:<span class="hljs-number">0</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Intensidad ≥ 0"</span>,<span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"individual"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-literal">None</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">1.0</span>},
+            {<span class="hljs-string">"id"</span>:<span class="hljs-string">"R2"</span>,<span class="hljs-string">"rule_type"</span>:<span class="hljs-string">"isotope_pattern"</span>,<span class="hljs-string">"fields"</span>:[<span class="hljs-string">"observed_intensity"</span>],
+             <span class="hljs-string">"params"</span>:{<span class="hljs-string">"theoretical_field"</span>:<span class="hljs-string">"theoretical_intensity"</span>,<span class="hljs-string">"tolerance"</span>:<span class="hljs-number">0.15</span>,<span class="hljs-string">"metric"</span>:<span class="hljs-string">"cosine"</span>},
+             <span class="hljs-string">"description"</span>:<span class="hljs-string">"Patrón isotópico coincide con teórico (coseno ≥ 0.85)"</span>,
+             <span class="hljs-string">"severity"</span>:<span class="hljs-string">"hard"</span>,<span class="hljs-string">"scope"</span>:<span class="hljs-string">"group"</span>,<span class="hljs-string">"group_by"</span>:<span class="hljs-string">"compound_id"</span>,<span class="hljs-string">"weight"</span>:<span class="hljs-number">2.0</span>},
+        ],
+    }
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"🔬 Ejecutando benchmark..."</span>)
+    df = run_benchmark(instances, REFERENCE_RULES)
+    df.to_csv(<span class="hljs-string">"results/benchmark_results.csv"</span>, index=<span class="hljs-literal">False</span>)
+    <span class="hljs-built_in">print</span>(df.groupby(<span class="hljs-string">"solver"</span>)[[<span class="hljs-string">"f1"</span>,<span class="hljs-string">"precision"</span>,<span class="hljs-string">"recall"</span>,<span class="hljs-string">"time_seconds"</span>]].mean().<span class="hljs-built_in">round</span>(<span class="hljs-number">3</span>))
+
+    plot_f1_heatmap(df)
+    plot_time_boxplot(df)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">"📊 Gráficas guardadas en results/"</span>)
+    <span class="hljs-built_in">print</span>(summary_table(df).to_string(index=<span class="hljs-literal">False</span>))
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">"__main__"</span>:
+    parser = argparse.ArgumentParser(description=<span class="hljs-string">"Sistema de detección de anomalías espectrométricas"</span>)
+    parser.add_argument(<span class="hljs-string">"--input"</span>,       <span class="hljs-built_in">help</span>=<span class="hljs-string">"CSV con datos experimentales"</span>)
+    parser.add_argument(<span class="hljs-string">"--description"</span>, <span class="hljs-built_in">help</span>=<span class="hljs-string">"TXT con descripción del experimento"</span>)
+    parser.add_argument(<span class="hljs-string">"--rules"</span>,       <span class="hljs-built_in">help</span>=<span class="hljs-string">"TXT con reglas en lenguaje natural"</span>)
+    parser.add_argument(<span class="hljs-string">"--solver"</span>,      choices=[<span class="hljs-string">"sa"</span>, <span class="hljs-string">"csp"</span>], default=<span class="hljs-string">"sa"</span>)
+    parser.add_argument(<span class="hljs-string">"--benchmark"</span>,   action=<span class="hljs-string">"store_true"</span>, <span class="hljs-built_in">help</span>=<span class="hljs-string">"Ejecutar benchmark completo"</span>)
+    parser.add_argument(<span class="hljs-string">"--n-instances"</span>, <span class="hljs-built_in">type</span>=<span class="hljs-built_in">int</span>, default=<span class="hljs-number">20</span>)
+    parser.add_argument(<span class="hljs-string">"--config"</span>,      default=<span class="hljs-string">"config.yaml"</span>)
+    args = parser.parse_args()
+
+    <span class="hljs-keyword">if</span> args.benchmark:
+        benchmark_mode(args)
+    <span class="hljs-keyword">elif</span> args.<span class="hljs-built_in">input</span>:
+        pipeline(args)
+    <span class="hljs-keyword">else</span>:
+        parser.print_help()</code></pre><hr>
+<h2>Estructura final del proyecto</h2>
+<pre><code class="hljs plaintext">spectro_anomaly/
+├── config.yaml
+├── requirements.txt
+├── README.md
+│
+├── models.py                        # Measurement genérico, Rule, ExperimentSpec, ...
+│
+├── llm/
+│   ├── base_agent.py                # ABC con parse_experiment_context, parse_rules, explain
+│   ├── prompts.py                   # System prompts reutilizables
+│   ├── ollama_agent.py              # Llama 3.2 (local, default)
+│   ├── anthropic_agent.py           # Claude (nube)
+│   ├── openai_agent.py              # GPT-4o (alternativa)
+│   └── factory.py
+│
+├── rules/
+│   ├── engine.py                    # RuleEngine con 16 tipos
+│   └── loader.py                    # JSON dict[] → Rule[]
+│
+├── solvers/
+│   ├── base_solver.py               # ABC
+│   ├── csp_solver.py                # Branch-and-bound exacto
+│   ├── sa_solver.py                 # Simulated Annealing generalizado
+│   └── factory.py
+│
+├── simulation/
+│   ├── generator.py                 # MS1, DDA, Proteomics, Isotope
+│   └── instances/                   # JSONs pregenerados (git-tracked)
+│       ├── ms1_ar05_0.json
+│       ├── dda_ar10_1.json
+│       └── ...
+│
+├── evaluation/
+│   ├── metrics.py
+│   ├── benchmark.py                 # SA×3 configs + CSP
+│   └── plots.py                     # 4 visualizaciones
+│
+├── results/                         # (generado, gitignored)
+│   ├── result.json
+│   ├── benchmark_results.csv
+│   ├── convergence_*.png
+│   ├── heatmap_f1.png
+│   └── time_boxplot.png
+│
+├── main.py                          # CLI unificado
+│
+└── tests/
+    ├── test_rule_engine.py
+    ├── test_sa_solver.py
+    ├── test_csp_solver.py
+    └── test_llm_parsing.py</code></pre><hr>
+<h2>requirements.txt</h2>
+<pre><code class="hljs plaintext">numpy&gt;=1.26
+pandas&gt;=2.0
+matplotlib&gt;=3.8
+seaborn&gt;=0.13
+requests&gt;=2.31
+anthropic&gt;=0.25
+pyyaml&gt;=6.0</code></pre><hr>
+<h2>Instrucciones de ejecución</h2>
+<pre><code class="hljs bash"><span class="hljs-comment"># 1. Instalar dependencias</span>
+pip install -r requirements.txt
+
+<span class="hljs-comment"># 2a. Usar Llama 3.2 local (requiere Ollama)</span>
+ollama pull llama3.2
+<span class="hljs-comment"># En config.yaml: llm.provider = ollama</span>
+
+<span class="hljs-comment"># 2b. Usar Claude en la nube</span>
+<span class="hljs-built_in">export</span> ANTHROPIC_API_KEY=sk-ant-...
+<span class="hljs-comment"># En config.yaml: llm.provider = anthropic</span>
+
+<span class="hljs-comment"># 3. Generar instancias de prueba</span>
+python -c <span class="hljs-string">"from simulation.generator import MassSpecSimulator; \
+           sim = MassSpecSimulator(); \
+           sim.save_instances(sim.generate_batch())"</span>
+
+<span class="hljs-comment"># 4. Ejecutar con datos propios</span>
+python main.py \
+  --input   datos/experimento_dda.csv \
+  --description datos/descripcion.txt \
+  --rules   datos/reglas.txt \
+  --solver  sa
+
+<span class="hljs-comment"># 5. Ejecutar benchmark completo (genera gráficas + CSV)</span>
+python main.py --benchmark
+
+<span class="hljs-comment"># 6. Tests</span>
+python -m pytest tests/ -v</code></pre>
+                </article>
+                </body>
+                </html>
