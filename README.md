@@ -87,8 +87,14 @@ Anomaly-Detection-System/
 │   │
 │   └── main.py                     # Backend orchestrator
 │
-├── results/                     # Output directory (git-ignored)
-└── tests/                       # Unit tests
+├── tests/                       # Unit tests
+│   ├── test_generator.py               
+│   ├── test_llm.py               
+│   ├── test_models.py               
+│   ├── test_rules.py              
+│   └── test_solvers.py                 
+│
+└── results/                     # Output directory (git-ignored)
 ```
 
 ---
