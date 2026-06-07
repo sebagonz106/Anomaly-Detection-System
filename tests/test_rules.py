@@ -43,11 +43,11 @@ def sample_measurements() -> list[Measurement]:
     Return a list of 10 synthetic measurements for testing.
 
     Fields include:
-        - mz: mass-to-charge ratio (100–1000)
-        - intensity: signal strength (1000–50000)
-        - snr: signal-to-noise ratio (5–500)
-        - rt: retention time (0–50 min)
-        - charge: charge state (1–5)
+        - mz: mass-to-charge ratio (100-1000)
+        - intensity: signal strength (1000-50000)
+        - snr: signal-to-noise ratio (5-500)
+        - rt: retention time (0-50 min)
+        - charge: charge state (1-5)
         - sequence: peptide sequence
         - protein_id: grouping field
         - expected_peptides: expected number of peptides per protein
@@ -188,7 +188,7 @@ class TestLoader:
 
 
 # =============================================================================
-# Tests for engine.py – Individual Rules
+# Tests for engine.py - Individual Rules
 # =============================================================================
 
 class TestIndividualRules:
@@ -217,7 +217,7 @@ class TestIndividualRules:
             description="",
         )
         violations = engine.evaluate(rule, sample_measurements)
-        # snr <= 10: index 2 (2.5) and index 4 (-10.0) – negative also violates
+        # snr <= 10: index 2 (2.5) and index 4 (-10.0) - negative also violates
         assert set(violations) == {2, 4}
 
     def test_ppm_error_rule(self, engine: RuleEngine, sample_measurements: list[Measurement]) -> None:
@@ -321,7 +321,7 @@ class TestIndividualRules:
 
 
 # =============================================================================
-# Tests for engine.py – Global Rules
+# Tests for engine.py - Global Rules
 # =============================================================================
 
 class TestGlobalRules:
@@ -458,7 +458,7 @@ class TestGlobalRules:
 
 
 # =============================================================================
-# Tests for engine.py – Group Rules
+# Tests for engine.py - Group Rules
 # =============================================================================
 
 class TestGroupRules:
@@ -546,7 +546,7 @@ class TestGroupRules:
 
 
 # =============================================================================
-# Tests for engine.py – Public API methods
+# Tests for engine.py - Public API methods
 # =============================================================================
 
 class TestEnginePublicAPI:

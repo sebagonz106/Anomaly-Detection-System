@@ -313,6 +313,140 @@ def test_describe_instance(sim: MassSpecSimulator, batch: list[dict[str, Any]]) 
         first_keys = list(inst["measurements"][0].fields.keys())
         assert desc["fields"] == first_keys
 
+# -----------------------------------------------------------------------------
+# Tests for global anomaly injection
+# -----------------------------------------------------------------------------
+
+def test_ms1_global_anomalies(sim: MassSpecSimulator) -> None:
+    """Global anomalies (rt_non_monotonic, duplicate_mz) are injected correctly in MS1."""
+    n = 100
+    rate = 0.2
+    meas, gt = sim.generate_ms1(n=n, anomaly_rate=0.0, inject_global=True, global_anomaly_rate=rate)
+
+    global_anomaly_cnt = sum(1 for m in meas if m.raw_row.get("anomaly_type") in {"rt_non_monotonic", "duplicate_mz"})
+    expected_cnt_low = int(n * rate * 0.7)
+    expected_cnt_high = int(n * rate * 1.3)
+    assert expected_cnt_low <= global_anomaly_cnt <= expected_cnt_high
+    assert len(gt) == global_anomaly_cnt
+
+    # Check rt_non_monotonic: each such measurement must break monotonicity
+    rt_vals = [m.fields["rt"] for m in meas]
+    for idx, m in enumerate(meas):
+        if m.raw_row.get("anomaly_type") == "rt_non_monotonic":
+            assert idx > 0, "First measurement cannot be non-monotonic"
+            assert rt_vals[idx] <= rt_vals[idx-1], f"RT at {idx} not lower than previous"
+
+    # Check duplicate_mz: if duplicate m/z exists, at least one must be marked
+    mz_vals = [m.fields["mz"] for m in meas]
+    duplicates = {mz for mz in mz_vals if mz_vals.count(mz) > 1}
+    if duplicates:
+        marked = any(m.raw_row.get("anomaly_type") == "duplicate_mz" for m in meas)
+        assert marked, "Duplicate m/z present but no measurement marked as duplicate_mz"
+        
+def test_dda_global_anomalies(sim: MassSpecSimulator) -> None:
+    """Global anomalies (charge_mass_mismatch, duplicate_peptide) are injected correctly in DDA."""
+    n = 100
+    rate = 0.2
+    meas, gt = sim.generate_dda(n=n, anomaly_rate=0.0, inject_global=True, global_anomaly_rate=rate)
+
+    global_anomaly_cnt = sum(1 for m in meas if m.raw_row.get("anomaly_type") in {"charge_mass_mismatch", "duplicate_peptide"})
+    expected_cnt_low = int(n * rate * 0.7)
+    expected_cnt_high = int(n * rate * 1.3)
+    assert expected_cnt_low <= global_anomaly_cnt <= expected_cnt_high
+    assert len(gt) == global_anomaly_cnt
+
+    # Verify charge_mass_mismatch: for injected anomalies, charge should be higher than expected
+    for idx in gt:
+        atype = meas[idx].raw_row["anomaly_type"]
+        if atype == "charge_mass_mismatch":
+            mass = meas[idx].fields["mass"]
+            charge = meas[idx].fields["charge"]
+            expected_max_charge = 1 + int(mass / 800)
+            assert charge > expected_max_charge, f"Charge {charge} not mismatched for mass {mass}"
+
+    # Verify duplicate_peptide: at least two measurements share the same peptide_sequence
+    sequences = [m.fields["peptide_sequence"] for m in meas]
+    duplicates = [seq for seq in set(sequences) if sequences.count(seq) > 1]
+    if duplicates:
+        # At least one duplicate should be marked as duplicate_peptide
+        found = any(m.raw_row["anomaly_type"] == "duplicate_peptide" for m in meas)
+        assert found, "Duplicate peptide present but no measurement marked as duplicate_peptide"
+
+    dup_pep_indices = [i for i, m in enumerate(meas) if m.raw_row.get("anomaly_type") == "duplicate_peptide"]
+    if dup_pep_indices:
+        sequences = [meas[i].fields.get("peptide_sequence") for i in dup_pep_indices]
+        # At least one duplicate pair should exist
+        assert len(sequences) != len(set(sequences)), "Duplicate_peptide marked but sequences are unique"
+
+def test_proteomics_global_anomalies(sim: MassSpecSimulator) -> None:
+    """Global anomalies (low_coverage, duplicate_peptide) are injected correctly in proteomics."""
+    n_proteins = 10
+    pep_per_prot = 5
+    rate = 0.3
+    meas, gt = sim.generate_proteomics(
+        n_proteins=n_proteins,
+        peptides_per_protein=pep_per_prot,
+        anomaly_rate=0.0,
+        inject_global=True,
+        global_anomaly_rate=rate
+    )
+
+    # Count low_coverage and duplicate_peptide anomalies
+    low_indices = [i for i, m in enumerate(meas) if m.raw_row.get("anomaly_type") == "low_coverage"]
+    dup_indices = [i for i, m in enumerate(meas) if m.raw_row.get("anomaly_type") == "duplicate_peptide"]
+    global_anomaly_cnt = len(low_indices) + len(dup_indices)
+
+    # 1. At least one low_coverage anomaly exists
+    assert len(low_indices) > 0, "No low_coverage anomalies injected"
+
+    # 2. Ground truth contains those indices
+    assert len(gt) == global_anomaly_cnt, "Ground truth count mismatch"
+    # Verify each low_coverage index is in ground truth
+    for idx in low_indices:
+        assert meas[idx].index in gt, f"Low coverage index {meas[idx].index} not in ground truth"
+
+    # 3. For each protein group that has low_coverage marks, at least one member is marked
+    # Build protein groups
+    groups = {}
+    for i, m in enumerate(meas):
+        pid = m.fields["protein_id"]
+        groups.setdefault(pid, []).append(i)
+    # Check each group that contains any low_coverage mark
+    for pid, member_indices in groups.items():
+        group_low_indices = [i for i in member_indices if i in low_indices]
+        if group_low_indices:
+            # At least one member of this group is marked low_coverage
+            assert len(group_low_indices) >= 1, f"Protein {pid} has low_coverage marks but group has none (contradiction)"
+            
+    # duplicate_peptide check (if applicable)
+    if dup_indices:
+        # Proteomics data normally lacks peptide_sequence; only check if present
+        has_sequence = any("peptide_sequence" in m.fields for m in meas)
+        if has_sequence:
+            sequences = [m.fields["peptide_sequence"] for m in meas if "peptide_sequence" in m.fields]
+            assert len(sequences) != len(set(sequences)), "Duplicate_peptide marked but sequences are unique"
+            
+def test_batch_with_global_anomalies(sim: MassSpecSimulator) -> None:
+    """generate_batch with inject_global=True produces global anomalies in all applicable types."""
+    batch = sim.generate_batch(
+        experiment_types=["ms1", "dda", "proteomics"],
+        anomaly_rates=[0.1],
+        inject_global=True
+    )
+    for inst in batch:
+        exp_type = inst["experiment_type"]
+        meas = inst["measurements"]
+        gt = inst["ground_truth"]
+        # At least some global anomalies should be present (because inject_global=True and rate=0.1)
+        global_anomaly_types = {
+            "ms1": {"rt_non_monotonic", "duplicate_mz"},
+            "dda": {"charge_mass_mismatch", "duplicate_peptide"},
+            "proteomics": {"low_coverage", "duplicate_peptide"},
+        }.get(exp_type, set())
+        found = any(m.raw_row["anomaly_type"] in global_anomaly_types for m in meas)
+        assert found, f"No global anomalies found in {exp_type} despite inject_global=True"
+        # Ground truth should contain at least those indices
+        assert len(gt) >= 1
 
 # -----------------------------------------------------------------------------
 # Tests for save_instances (file I/O)
@@ -364,7 +498,7 @@ def test_isotope_pattern_extrapolation(sim: MassSpecSimulator) -> None:
     assert len(short) == 3
     assert short == [1.0, 0.55, 0.18]
 
-    # Request a longer pattern – extrapolation by halving
+    # Request a longer pattern - extrapolation by halving
     long = sim._build_isotope_pattern(8)
     assert len(long) == 8
     # Last two should be approximately half of the previous

@@ -163,7 +163,7 @@ class TestCSPSolver:
         assert result.solver_used == "CSP-BranchBound"
 
     def test_csp_single_anomaly(self, spec_small: ExperimentSpec) -> None:
-        """Add one violating measurement – CSP should remove only that one."""
+        """Add one violating measurement - CSP should remove only that one."""
         # Add a bad measurement at index 10
         bad = Measurement(index=10, fields={"mz": 300.0, "intensity": 1000})
         spec_small.measurements.append(bad)
@@ -254,7 +254,7 @@ class TestSASolver:
         assert len(result.clean_dataset) == len(spec_small.measurements)
 
     def test_sa_finds_solution(self, spec_small: ExperimentSpec) -> None:
-        """Add one anomaly – SA should remove it (may also remove others, but must be feasible)."""
+        """Add one anomaly - SA should remove it (may also remove others, but must be feasible)."""
         bad = Measurement(index=10, fields={"mz": 300.0, "intensity": 1000})
         spec_small.measurements.append(bad)
         solver = SimulatedAnnealingSolver(seed=42, max_iter=2000, gamma=10.0)  # high gamma discourages extra removals
@@ -369,7 +369,7 @@ class TestSolverComparison:
         # 2 mandatory anomalies (mz > 200)
         measurements.append(Measurement(10, {"mz": 300, "intensity": 100}))
         measurements.append(Measurement(11, {"mz": 350, "intensity": 100}))
-        # Add 2 measurements that are borderline (mz=199 and 201) – only 201 violates
+        # Add 2 measurements that are borderline (mz=199 and 201) - only 201 violates
         measurements.append(Measurement(12, {"mz": 199, "intensity": 100}))
         measurements.append(Measurement(13, {"mz": 201, "intensity": 100}))
 
