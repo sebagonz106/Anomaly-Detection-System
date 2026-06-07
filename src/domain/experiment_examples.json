@@ -1,0 +1,352 @@
+{
+  "experiments": [
+    {
+      "type": "ms1",
+      "description": "Low-resolution survey mass spectrometry scan. Each data point is a detected peak with m/z, intensity, noise estimate, signal-to-noise ratio (SNR), and retention time. The instrument has a mass range of 100–1000 Da and typical SNR above 10.",
+      "natural_language_rules": [
+        "m/z values must be between 100 and 1000 Da.",
+        "Signal-to-noise ratio (SNR) should be greater than 10.",
+        "Intensity must be positive.",
+        "Retention time should increase monotonically with index (no decreasing RT).",
+        "m/z values should be unique (no duplicate m/z)."
+      ],
+      "context_response": {
+        "name": "LC-MS Survey Scan",
+        "description": "Low-resolution survey scan of m/z peaks",
+        "technique": "MS1",
+        "schema": {
+          "fields": {
+            "mz": "float",
+            "intensity": "float",
+            "noise": "float",
+            "snr": "float",
+            "rt": "float"
+          },
+          "key_field": null,
+          "group_field": null,
+          "ordered_by": "rt"
+        }
+      },
+      "rules_response": [
+        {
+          "id": "R1_mz_range",
+          "rule_type": "range",
+          "fields": ["mz"],
+          "params": { "min": 100.0, "max": 1000.0 },
+          "description": "m/z values must be between 100 and 1000 Da",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R2_snr_threshold",
+          "rule_type": "threshold",
+          "fields": ["snr"],
+          "params": { "operator": ">", "value": 10.0 },
+          "description": "Signal-to-noise ratio should be greater than 10",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R3_intensity_positive",
+          "rule_type": "threshold",
+          "fields": ["intensity"],
+          "params": { "operator": ">", "value": 0.0 },
+          "description": "Intensity must be positive",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R4_rt_monotonic",
+          "rule_type": "monotonic",
+          "fields": ["rt"],
+          "params": { "order": "increasing" },
+          "description": "Retention time should increase monotonically",
+          "severity": "hard",
+          "scope": "global",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R5_mz_unique",
+          "rule_type": "uniqueness",
+          "fields": ["mz"],
+          "params": {},
+          "description": "m/z values should be unique (no duplicates)",
+          "severity": "soft",
+          "scope": "global",
+          "group_by": null,
+          "weight": 0.8
+        }
+      ]
+    },
+    {
+      "type": "dda",
+      "description": "Data-Dependent Acquisition (DDA) peptide identifications from LC-MS/MS. Each row is a peptide-spectrum match (PSM) with precursor m/z, theoretical m/z, ppm mass error, charge state, database search score, retention time, missed cleavages, peptide mass, and enzyme (trypsin).",
+      "natural_language_rules": [
+        "Precursor mass error must be below 10 ppm.",
+        "Charge state must be between 1 and 6 for tryptic peptides.",
+        "Database search score should be above 30.",
+        "Missed cleavages should not exceed 2 for trypsin.",
+        "Peptide sequences must end with K or R (trypsin cleavage rule)."
+      ],
+      "context_response": {
+        "name": "DDA Peptide Identification",
+        "description": "Data-Dependent Acquisition peptide-spectrum matches",
+        "technique": "DDA",
+        "schema": {
+          "fields": {
+            "peptide_sequence": "string",
+            "precursor_mz": "float",
+            "theoretical_mz": "float",
+            "ppm_error": "float",
+            "charge": "int",
+            "score": "float",
+            "retention_time": "float",
+            "missed_cleavages": "int",
+            "mass": "float",
+            "enzyme": "string"
+          },
+          "key_field": null,
+          "group_field": null,
+          "ordered_by": "retention_time"
+        }
+      },
+      "rules_response": [
+        {
+          "id": "R1_ppm_error",
+          "rule_type": "ppm_error",
+          "fields": ["precursor_mz", "theoretical_mz"],
+          "params": { "tolerance_ppm": 10.0 },
+          "description": "Precursor mass error must be below 10 ppm",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R2_charge_range",
+          "rule_type": "range",
+          "fields": ["charge"],
+          "params": { "min": 1, "max": 6 },
+          "description": "Charge state must be between 1 and 6 for tryptic peptides",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R3_score_threshold",
+          "rule_type": "threshold",
+          "fields": ["score"],
+          "params": { "operator": ">", "value": 30.0 },
+          "description": "Database search score should be above 30",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R4_missed_cleavages",
+          "rule_type": "missed_cleavages",
+          "fields": ["peptide_sequence"],
+          "params": { "enzyme": "trypsin", "max_missed": 2 },
+          "description": "Missed cleavages should not exceed 2 for trypsin",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R5_sequence_match",
+          "rule_type": "sequence_match",
+          "fields": ["peptide_sequence"],
+          "params": { "pattern": "[KR]$", "match": true },
+          "description": "Peptide sequences must end with K or R (trypsin cleavage rule)",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "type": "proteomics",
+      "description": "Label-free quantitative proteomics data. Each row is a peptide quantification from a protein group, with intensities in two conditions (A and B), ratio, log2 ratio, protein coverage, and expected number of peptides.",
+      "natural_language_rules": [
+        "Ratio (intensity_A / intensity_B) should be between 0.1 and 10 for normal biological variation.",
+        "Intensity_A and intensity_B must be positive.",
+        "Protein coverage (actual peptides / expected peptides) should be at least 0.5.",
+        "Within a protein group, peptide indices should be unique.",
+        "log2 ratio should be roughly symmetric around zero (no extreme bias)."
+      ],
+      "context_response": {
+        "name": "Label-Free Proteomics",
+        "description": "Quantitative peptide intensities across two conditions",
+        "technique": "proteomics",
+        "schema": {
+          "fields": {
+            "protein_id": "string",
+            "peptide_index": "int",
+            "intensity_A": "float",
+            "intensity_B": "float",
+            "ratio": "float",
+            "log2_ratio": "float",
+            "coverage": "float",
+            "expected_peptides": "int"
+          },
+          "key_field": null,
+          "group_field": "protein_id",
+          "ordered_by": null
+        }
+      },
+      "rules_response": [
+        {
+          "id": "R1_ratio_range",
+          "rule_type": "ratio",
+          "fields": [],
+          "params": { "numerator": "intensity_A", "denominator": "intensity_B", "min": 0.1, "max": 10.0 },
+          "description": "Ratio should be between 0.1 and 10 for normal biological variation",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R2_intensity_positive",
+          "rule_type": "threshold",
+          "fields": ["intensity_A"],
+          "params": { "operator": ">", "value": 0.0 },
+          "description": "Intensity_A must be positive",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R3_coverage",
+          "rule_type": "coverage",
+          "fields": ["coverage"],
+          "params": { "expected_values_field": "expected_peptides", "min_fraction": 0.5 },
+          "description": "Protein coverage should be at least 0.5",
+          "severity": "hard",
+          "scope": "group",
+          "group_by": "protein_id",
+          "weight": 1.0
+        },
+        {
+          "id": "R4_peptide_index_unique",
+          "rule_type": "uniqueness",
+          "fields": ["peptide_index"],
+          "params": {},
+          "description": "Within a protein group, peptide indices should be unique",
+          "severity": "hard",
+          "scope": "group",
+          "group_by": "protein_id",
+          "weight": 1.0
+        },
+        {
+          "id": "R5_log2_ratio_symmetric",
+          "rule_type": "inter_field",
+          "fields": [],
+          "params": { "expression": "abs(log2_ratio)", "expected": "<=", "value": 2.0 },
+          "description": "log2 ratio should be roughly symmetric around zero (no extreme bias)",
+          "severity": "soft",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "type": "isotope",
+      "description": "Isotopic distribution patterns for compound identification. Each compound has several isotope peaks (M, M+1, M+2, ...) with theoretical and observed intensities.",
+      "natural_language_rules": [
+        "Observed isotope intensities should follow the theoretical pattern (cosine similarity > 0.9).",
+        "Theoretical intensities must decrease monotonically from M to higher isotopes.",
+        "Observed intensities must be positive.",
+        "Within a compound, isotope peak m/z values must increase by approximately 1.003 Da.",
+        "No isotope peak should have intensity more than 5× the theoretical value (no spikes)."
+      ],
+      "context_response": {
+        "name": "Isotope Pattern Analysis",
+        "description": "Isotopic distribution for compound validation",
+        "technique": "isotope_labeling",
+        "schema": {
+          "fields": {
+            "compound_id": "string",
+            "isotope_index": "int",
+            "mz": "float",
+            "observed_intensity": "float",
+            "theoretical_intensity": "float"
+          },
+          "key_field": null,
+          "group_field": "compound_id",
+          "ordered_by": "isotope_index"
+        }
+      },
+      "rules_response": [
+        {
+          "id": "R1_isotope_pattern",
+          "rule_type": "isotope_pattern",
+          "fields": ["observed_intensity"],
+          "params": { "theoretical_field": "theoretical_intensity", "tolerance": 0.1, "metric": "cosine" },
+          "description": "Observed isotope intensities should follow the theoretical pattern (cosine similarity > 0.9)",
+          "severity": "hard",
+          "scope": "group",
+          "group_by": "compound_id",
+          "weight": 1.0
+        },
+        {
+          "id": "R2_theoretical_monotonic",
+          "rule_type": "monotonic",
+          "fields": ["theoretical_intensity"],
+          "params": { "order": "decreasing" },
+          "description": "Theoretical intensities must decrease monotonically from M to higher isotopes",
+          "severity": "hard",
+          "scope": "group",
+          "group_by": "compound_id",
+          "weight": 1.0
+        },
+        {
+          "id": "R3_observed_positive",
+          "rule_type": "threshold",
+          "fields": ["observed_intensity"],
+          "params": { "operator": ">", "value": 0.0 },
+          "description": "Observed intensities must be positive",
+          "severity": "hard",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 1.0
+        },
+        {
+          "id": "R4_mz_step",
+          "rule_type": "temporal_jump",
+          "fields": ["mz"],
+          "params": { "max_abs_jump": 1.004, "max_rel_jump": null },
+          "description": "Isotope peak m/z values must increase by approximately 1.003 Da",
+          "severity": "soft",
+          "scope": "group",
+          "group_by": "compound_id",
+          "weight": 0.5
+        },
+        {
+          "id": "R5_no_spike",
+          "rule_type": "ratio",
+          "fields": [],
+          "params": { "numerator": "observed_intensity", "denominator": "theoretical_intensity", "min": 0.0, "max": 5.0 },
+          "description": "No isotope peak should have intensity more than 5× the theoretical value",
+          "severity": "soft",
+          "scope": "individual",
+          "group_by": null,
+          "weight": 0.8
+        }
+      ]
+    }
+  ]
+}

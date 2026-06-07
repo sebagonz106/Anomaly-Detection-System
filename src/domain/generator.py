@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict
-from typing import Any
+from typing import Any, Optional
 from pathlib import Path
 
 import numpy as np
@@ -96,13 +96,16 @@ class MassSpecSimulator:
         n: int = 150,
         mz_range: tuple[float, float] = (100.0, 1000.0),
         anomaly_rate: float = 0.10,
+        inject_global: bool = False,
+        global_anomaly_rate: Optional[float] = None,
     ) -> tuple[list[Measurement], list[int]]:
         """
         Generate a synthetic MS1 spectrum.
 
         Each data point represents an observed m/z peak with associated
         intensity, noise estimate, signal-to-noise ratio (SNR), and
-        chromatographic retention time (RT).
+        chromatographic retention time (RT). After generating all measurements 
+        and individual anomalies, optionally inject global anomalies
 
         Anomaly types injected
         ----------------------
@@ -122,6 +125,10 @@ class MassSpecSimulator:
             Valid (min, max) m/z window for the instrument.
         anomaly_rate : float
             Fraction of peaks that will be injected with an anomaly.
+        inject_global : bool, default=False
+            Inject global anomalies flag
+        global_anomaly_rate : Optional[float], default=None
+            Rate of global anomalies injected if required
 
         Returns
         -------
@@ -182,6 +189,15 @@ class MassSpecSimulator:
                 )
             )
 
+        if inject_global:
+            global_rate = global_anomaly_rate if global_anomaly_rate is not None else anomaly_rate
+            self._inject_global_anomalies(
+                measurements,
+                anomaly_indices,
+                global_rate,
+                global_anomaly_types=["rt_non_monotonic", "duplicate_mz"],
+            )
+
         return measurements, anomaly_indices
 
 
@@ -192,13 +208,16 @@ class MassSpecSimulator:
         score_range: tuple[float, float] = (30.0, 200.0),
         rt_range: tuple[float, float] = (5.0, 90.0),
         anomaly_rate: float = 0.10,
+        inject_global: bool = False,
+        global_anomaly_rate: Optional[float] = None,
     ) -> tuple[list[Measurement], list[int]]:
         """
         Generate synthetic DDA peptide identifications (MS/MS search results).
 
         Each row represents one peptide-spectrum match (PSM) with precursor
         m/z, charge state, database-search score, retention time and missed-
-        cleavage count.
+        cleavage count. After generating all measurements and individual
+        anomalies, optionally inject global anomalies.
 
         Anomaly types injected
         ----------------------
@@ -224,6 +243,10 @@ class MassSpecSimulator:
             (min, max) retention time in minutes.
         anomaly_rate : float
             Fraction of PSMs that are anomalous.
+        inject_global : bool, default=False
+            Inject global anomalies flag
+        global_anomaly_rate : Optional[float], default=None
+            Rate of global anomalies injected if required
 
         Returns
         -------
@@ -260,7 +283,7 @@ class MassSpecSimulator:
                     )
                 )
                 if atype == "high_ppm":
-                    # Shift m/z by 50–200 ppm (far beyond the 10 ppm threshold)
+                    # Shift m/z by 50-200 ppm (far beyond the 10 ppm threshold)
                     large_shift = float(
                         self.rng.uniform(50.0, 200.0) * theo_mz / 1e6
                         * float(self.rng.choice([-1.0, 1.0]))
@@ -300,6 +323,15 @@ class MassSpecSimulator:
                 )
             )
 
+        if inject_global:
+            global_rate = global_anomaly_rate if global_anomaly_rate is not None else anomaly_rate
+            self._inject_global_anomalies(
+                measurements,
+                anomaly_indices,
+                global_rate,
+                global_anomaly_types=["charge_mass_mismatch", "duplicate_peptide"],
+            )
+
         return measurements, anomaly_indices
 
 
@@ -309,13 +341,16 @@ class MassSpecSimulator:
         peptides_per_protein: int = 5,
         intensity_scale: float = 1e7,
         anomaly_rate: float = 0.10,
+        inject_global: bool = False,
+        global_anomaly_rate: Optional[float] = None,
     ) -> tuple[list[Measurement], list[int]]:
         """
         Generate label-free quantitative proteomics data.
 
-        Each row is a peptide-level quantification row belonging to a protein
-        group.  Two conditions (A and B) are recorded, along with their ratio
-        and log2-ratio; protein sequence coverage is also estimated.
+        Each row is a peptide-level quantification row belonging to a protein group. 
+        Two conditions (A and B) are recorded, along with their ratio and log2-ratio; 
+        protein sequence coverage is also estimated. After generating all measurements 
+        and individual anomalies, optionally inject global anomalies.
 
         Anomaly types injected
         ----------------------
@@ -336,6 +371,10 @@ class MassSpecSimulator:
             Mean intensity for the exponential distribution (arbitrary units).
         anomaly_rate : float
             Per-peptide probability of injecting an anomaly.
+        inject_global : bool, default=False
+            Inject global anomalies flag
+        global_anomaly_rate : Optional[float], default=None
+            Rate of global anomalies injected if required
 
         Returns
         -------
@@ -409,6 +448,15 @@ class MassSpecSimulator:
                 )
                 global_index += 1
 
+        if inject_global:
+            global_rate = global_anomaly_rate if global_anomaly_rate is not None else anomaly_rate
+            self._inject_global_anomalies(
+                measurements,
+                anomaly_indices,
+                global_rate,
+                global_anomaly_types=["low_coverage", "duplicate_peptide"],
+            )
+
         return measurements, anomaly_indices
 
 
@@ -418,6 +466,8 @@ class MassSpecSimulator:
         isotopes_per_compound: int = 5,
         obs_noise_pct: float = 0.10,
         anomaly_rate: float = 0.10,
+        inject_global: bool = False,
+        global_anomaly_rate: Optional[float] = None,
     ) -> tuple[list[Measurement], list[int]]:
         """
         Generate isotopic distribution data for compound identification.
@@ -445,6 +495,10 @@ class MassSpecSimulator:
             where epsilon = obs_noise_pct.
         anomaly_rate : float
             Per-isotope-peak probability of anomaly injection.
+        inject_global : bool, default=False
+            Compatibility flag
+        global_anomaly_rate : Optional[float], default=None
+            Compatibility rate
 
         Returns
         -------
@@ -505,6 +559,10 @@ class MassSpecSimulator:
                 )
                 global_index += 1
 
+        if inject_global:
+            # no additional anomalies implemented – kept for future extension
+            pass
+        
         return measurements, anomaly_indices
 
 
@@ -512,6 +570,8 @@ class MassSpecSimulator:
         self,
         experiment_types: list[str] | None = None,
         anomaly_rates: list[float] | None = None,
+        inject_global: bool = True,
+        global_anomaly_rate: Optional[float] = None,
     ) -> list[Instance]:
         """
         Generate a full cross-product of experiment types x anomaly rates.
@@ -556,7 +616,11 @@ class MassSpecSimulator:
         for exp_type in types:
             gen = generators[exp_type]
             for rate in rates:
-                meas, gt = gen(anomaly_rate=rate)
+                meas, gt = gen(
+                            anomaly_rate=rate, 
+                            inject_global=inject_global, 
+                            global_anomaly_rate=global_anomaly_rate if global_anomaly_rate else rate
+                            )
                 instances.append(
                     {
                         "experiment_type": exp_type,
@@ -688,6 +752,115 @@ class MassSpecSimulator:
 
         return pattern
 
+    def _inject_global_anomalies(
+        self,
+        measurements: list[Measurement],
+        anomaly_indices: list[int],
+        anomaly_rate: float,
+        global_anomaly_types: list[str],
+    ) -> None:
+        """
+        Inject anomalies that affect global or group constraints.
+
+        This modifies measurements in-place and updates anomaly_indices
+        for each injected anomaly. It respects the given anomaly_rate
+        (fraction of measurements to turn into global anomalies).
+
+        Parameters
+        ----------
+        measurements : list[Measurement]
+            The full list of measurements (will be modified).
+        anomaly_indices : list[int]
+            The ground truth list to which new anomaly indices are appended.
+        anomaly_rate : float
+            Fraction of measurements to turn into global anomalies.
+        global_anomaly_types : list[str]
+            Names of the global anomaly types to choose from.
+        """
+        n = len(measurements)
+        if n == 0 or anomaly_rate <= 0:
+            return
+
+        # Avoid choosing the same measurement multiple times
+        n_anomalies = max(1, int(round(anomaly_rate * n)))
+        # Choose distinct indices
+        choices = self.rng.choice(range(n), size=n_anomalies, replace=False)
+
+        # Track already processed protein groups for low_coverage to avoid redundant work
+        processed_groups = set()
+
+        for idx in choices:
+            atype = self.rng.choice(global_anomaly_types)
+            m = measurements[idx]
+
+            # Apply the anomaly
+            if atype == "rt_non_monotonic":
+                # Ensure retention time decreases compared to previous measurement
+                if idx > 0:
+                    prev_rt = measurements[idx - 1].fields.get("rt", 0.0)
+                    curr_rt = m.fields.get("rt", 0.0)
+                    # New rt = previous rt - a random positive number (0.5 to 5 min)
+                    new_rt = prev_rt - self.rng.uniform(0.5, 5.0)
+                    m.fields["rt"] = round(max(0.0, new_rt), 3)
+                else:
+                    # First measurement: make it larger than the second (still non‑monotonic)
+                    if n > 1:
+                        next_rt = measurements[1].fields.get("rt", 10.0)
+                        m.fields["rt"] = round(next_rt + self.rng.uniform(1.0, 10.0), 3)
+
+            elif atype == "duplicate_mz":
+                # Force m/z to equal a previous measurement's m/z (violates uniqueness)
+                if idx > 0:
+                    prev_mz = measurements[idx - 1].fields.get("mz")
+                    if prev_mz is not None:
+                        m.fields["mz"] = round(prev_mz, 4)
+
+            elif atype == "charge_mass_mismatch":
+                # Set charge to an implausibly high value for the given mass
+                mass = m.fields.get("mass", 500.0)
+                # Expected max charge ≈ 1 + mass/800, so we set charge = 2 + int(mass/400)
+                new_charge = min(8, 2 + int(mass / 400))
+                m.fields["charge"] = new_charge
+
+            elif atype == "duplicate_peptide":
+                # For proteomics or DDA: duplicate the peptide sequence of another measurement
+                # in the same protein group (proteomics) or globally (DDA)
+                group_key = m.fields.get("protein_id") or m.fields.get("peptide_sequence")
+                if group_key is not None:
+                    # Find another measurement with same group key (or same sequence)
+                    candidates = [i for i, m2 in enumerate(measurements)
+                                if i != idx and (m2.fields.get("protein_id") == group_key or
+                                                m2.fields.get("peptide_sequence") == group_key)]
+                    if candidates:
+                        other = measurements[self.rng.choice(candidates)]
+                        m.fields["peptide_sequence"] = other.fields.get("peptide_sequence", "DUPLICATE")
+
+            elif atype == "low_coverage":
+                # Only applicable to proteomics data (has "protein_id" and "expected_peptides")
+                prot_id = m.fields.get("protein_id")
+                if prot_id is not None and prot_id not in processed_groups:
+                    processed_groups.add(prot_id)
+                    # Find all measurements in this protein group
+                    group_indices = [i for i, m2 in enumerate(measurements)
+                                    if m2.fields.get("protein_id") == prot_id]
+                    if len(group_indices) > 1:
+                        # Remove a random subset (between 30% and 70% of them)
+                        n_remove = max(1, int(len(group_indices) * self.rng.uniform(0.3, 0.7)))
+                        to_remove = self.rng.choice(group_indices, size=n_remove, replace=False)
+                        for rem_idx in to_remove:
+                            # Mark each removed measurement as anomaly (if not already marked)
+                            if measurements[rem_idx].raw_row.get("anomaly_type") == "none":
+                                measurements[rem_idx].raw_row["anomaly_type"] = "low_coverage"
+                                anomaly_indices.append(measurements[rem_idx].index)
+                        # Also mark the current measurement if not already in to_remove
+                        if idx not in to_remove:
+                            anomaly_indices.append(m.index)
+
+            # Record the anomaly on the chosen measurement (if not already handled by low_coverage)
+            if atype != "low_coverage" or m.raw_row.get("anomaly_type") == "none":
+                m.raw_row["anomaly_type"] = atype
+                if m.index not in anomaly_indices:
+                    anomaly_indices.append(m.index)
 
 # ---------------------------------------------------------------------------
 # Module-level convenience entry-point for quick CLI testing
