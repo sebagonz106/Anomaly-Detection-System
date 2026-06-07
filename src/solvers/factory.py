@@ -7,7 +7,7 @@ following the same pattern as the LLM factory.
 The configuration file (config.yaml) must contain a 'solver' section:
 
     solver:
-      active: csp          # or 'sa'
+      default: hybrid          # or 'sa', 'csp'
       csp:
         max_removals: 50
       sa:
@@ -20,6 +20,18 @@ The configuration file (config.yaml) must contain a 'solver' section:
         gamma: 1.0
         swap_prob: 0.2
         seed: 42
+    hybrid:
+        time_limit_csp: 15
+        max_removals_csp: 50
+        plateau_iterations: 500
+        restart_temperature_multiplier: 2.0
+        max_restarts: 3
+        sa_kwargs:
+            alpha: 100
+            beta: 10
+            gamma: 1
+            cooling: 0.995
+            max_iter: 250000
 """
 
 from pathlib import Path
@@ -30,6 +42,7 @@ import yaml
 from solvers.base_solver import AnomalySolver
 from solvers.csp_solver import CSPSolver
 from solvers.sa_solver import SimulatedAnnealingSolver
+from solvers.hybrid_solver import HybridSolver
 
 
 def load_solver_config(config_path: str | Path = "config.yaml") -> dict[str, Any]:
@@ -112,5 +125,7 @@ def get_solver(
         return CSPSolver(**params)
     elif name == "sa":
         return SimulatedAnnealingSolver(**params)
+    elif name == "hybrid":
+        return HybridSolver(**params)
     else:
         raise ValueError(f"Unknown solver name: {name}. Choose 'csp' or 'sa'.")

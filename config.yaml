@@ -5,18 +5,30 @@ llm:
     base_url: http://localhost:11434
 
 solver:
-  default: sa               # "sa" | "csp"
+  default: hybrid               # "sa" | "csp" | "hybrid"
   sa:
     T_initial:  1.0
     T_final:    0.001
     cooling:    0.995
-    max_iter:   15000
-    alpha:      100.0       # peso violaciones hard
-    beta:       10.0        # peso violaciones soft
-    gamma:      1.0         # peso por medición eliminada
+    max_iter:   250000
+    alpha:      100.0       # hard violation weight
+    beta:       10.0        # soft violation weight
+    gamma:      1.0         # removed measurement weight
     seed:       42
   csp:
-    max_removals: 50        # límite de búsqueda (seguridad)
+    max_removals: 50        # safety search limit
+  hybrid:
+    time_limit_csp: 15
+    max_removals_csp: 50
+    plateau_iterations: 500
+    restart_temperature_multiplier: 2.0
+    max_restarts: 3
+    sa_kwargs:
+      alpha: 100
+      beta: 10
+      gamma: 1
+      cooling: 0.995
+      max_iter: 250000
 
 benchmark:
   n_instances: 20
