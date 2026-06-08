@@ -478,7 +478,7 @@ def test_save_instances_respects_counter(sim: MassSpecSimulator) -> None:
         paths1 = sim.save_instances(single_instance, path=tmpdir)
         paths2 = sim.save_instances(single_instance, path=tmpdir)
 
-        # Two calls → two files with different names (counter part)
+        # Two calls -> two files with different names (counter part)
         assert len(paths1) == 1
         assert len(paths2) == 1
         assert paths1[0] != paths2[0]

@@ -103,13 +103,13 @@ def plot_time_boxplot(
     Parameters
     ----------
     df : pd.DataFrame
-        Benchmark DataFrame with columns "solver" and "time_seconds".
+        Benchmark DataFrame with columns "solver" and "elapsed_seconds".
     save_path : str, default="results/time_boxplot.png"
         Output path.
     """
     ensure_results_dir()
     fig, ax = plt.subplots(figsize=(8, 5))
-    df.boxplot(column="time_seconds", by="solver", ax=ax)
+    df.boxplot(column="elapsed_seconds", by="solver", ax=ax)
     ax.set_title("Execution Time per Solver")
     ax.set_xlabel("Solver")
     ax.set_ylabel("Time (seconds)")
@@ -143,7 +143,7 @@ def summary_table(df: pd.DataFrame) -> pd.DataFrame:
                 "f1": "mean",
                 "precision": "mean",
                 "recall": "mean",
-                "time_seconds": "mean",
+                "elapsed_seconds": "mean",
                 "feasible": "mean",
             }
         )

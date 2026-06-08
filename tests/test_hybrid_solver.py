@@ -69,7 +69,7 @@ def simple_ms1_spec() -> ExperimentSpec:
 def difficult_spec() -> ExperimentSpec:
     """
     Create a dataset that is hard for CSP (global monotonic rule).
-    CSP has no mandatory removals → must explore many combinations.
+    CSP has no mandatory removals -> must explore many combinations.
     """
     sim = MassSpecSimulator(seed=123)
     # Generate 100 measurements with random retention times (not monotonic)

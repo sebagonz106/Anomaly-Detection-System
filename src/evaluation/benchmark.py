@@ -160,7 +160,7 @@ def run_benchmark(
                 anomalies_detected=result.anomalies,
                 ground_truth=ground_truth,
                 n_total=n_total,
-                time_seconds=elapsed,
+                elapsed_seconds=elapsed,
                 iterations=result.iterations,
                 feasible=engine.is_feasible(rules, result.clean_dataset),
             )
@@ -173,7 +173,7 @@ def run_benchmark(
                 "recall": metrics.recall,
                 "f1": metrics.f1,
                 "min_removal_pct": metrics.min_removal_pct,
-                "time_seconds": metrics.time_seconds,
+                "elapsed_seconds": metrics.elapsed_seconds,
                 "iterations": metrics.iterations,
                 "feasible": metrics.feasible,
             })
@@ -195,7 +195,7 @@ def run_benchmark(
                     anomalies_detected=result.anomalies,
                     ground_truth=ground_truth,
                     n_total=n_total,
-                    time_seconds=elapsed,
+                    elapsed_seconds=elapsed,
                     iterations=result.iterations,
                     feasible=engine.is_feasible(rules, result.clean_dataset),
                 )
@@ -208,7 +208,7 @@ def run_benchmark(
                     "recall": metrics.recall,
                     "f1": metrics.f1,
                     "min_removal_pct": metrics.min_removal_pct,
-                    "time_seconds": metrics.time_seconds,
+                    "elapsed_seconds": metrics.elapsed_seconds,
                     "iterations": metrics.iterations,
                     "feasible": metrics.feasible,
                 })

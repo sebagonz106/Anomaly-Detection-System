@@ -96,7 +96,7 @@ def test_compute_metrics_perfect():
         anomalies_detected=anomalies_detected,
         ground_truth=ground_truth,
         n_total=10,
-        time_seconds=0.123,
+        elapsed_seconds=0.123,
         iterations=100,
         feasible=True,
     )
@@ -104,7 +104,7 @@ def test_compute_metrics_perfect():
     assert metrics.recall == 1.0
     assert metrics.f1 == 1.0
     assert metrics.min_removal_pct == 30.0  # 3/10
-    assert metrics.time_seconds == 0.123
+    assert metrics.elapsed_seconds == 0.123
     assert metrics.iterations == 100
     assert metrics.feasible is True
 
@@ -117,7 +117,7 @@ def test_compute_metrics_partial():
         anomalies_detected=anomalies_detected,
         ground_truth=ground_truth,
         n_total=10,
-        time_seconds=0.456,
+        elapsed_seconds=0.456,
         iterations=50,
         feasible=False,
     )
@@ -151,7 +151,7 @@ class TestEvaluationIntegration:
         # Check DataFrame content
         assert isinstance(df, pd.DataFrame)
         assert len(df) > 0
-        required_cols = {"exp_type", "anomaly_rate", "solver", "f1", "time_seconds", "feasible"}
+        required_cols = {"exp_type", "anomaly_rate", "solver", "f1", "elapsed_seconds", "feasible"}
         assert required_cols.issubset(df.columns)
 
         # SA should always produce a feasible solution (may be false if rules impossible)
@@ -204,7 +204,7 @@ class TestEvaluationIntegration:
 
         # Additional sanity: F1 scores should be between 0 and 1
         assert df["f1"].between(0, 1).all()
-        assert df["time_seconds"].ge(0).all()
+        assert df["elapsed_seconds"].ge(0).all()
 
     def test_benchmark_handles_missing_rules(self, small_instances):
         """If no rules are defined for an experiment type, skip instance."""
@@ -301,7 +301,7 @@ class TestEvaluationIntegration:
             assert cfg in cost_histories["ms1_ar10"]
 
         # 7. (Optional) check execution time – SA should finish in < 30 seconds
-        assert (df["time_seconds"] < 30).all()
+        assert (df["elapsed_seconds"] < 30).all()
 
         # 8. Generate and save a convergence plot for the first SA config
         first_cfg = list(SA_CONFIGS.keys())[0]
@@ -313,7 +313,7 @@ class TestEvaluationIntegration:
         assert (test_output_dir / "convergence_high_complexity.png").exists()
 
         print("\nHigh‑complexity test passed. F1 scores:")
-        print(df[["solver", "f1", "time_seconds"]])
+        print(df[["solver", "f1", "elapsed_seconds"]])
 
     @pytest.mark.very_slow
     def test_csp_vs_sa_comparison_via_benchmark(self, test_output_dir):
@@ -409,12 +409,12 @@ class TestEvaluationIntegration:
             print(f"CSP:")
             print(f"  F1 = {csp_row['f1']:.4f}")
             print(f"  Removals = {csp_row['min_removal_pct']:.2f}% of 120 rows")
-            print(f"  Time = {csp_row['time_seconds']:.5f}s")
+            print(f"  Time = {csp_row['elapsed_seconds']:.5f}s")
             print(f"  Feasible = {csp_row['feasible']}")
             print(f"\nSA ({best_sa['solver']}):")
             print(f"  F1 = {best_sa['f1']:.4f}")
             print(f"  Removals = {best_sa['min_removal_pct']:.2f}% of 120 rows")
-            print(f"  Time = {best_sa['time_seconds']:.5f}s")
+            print(f"  Time = {best_sa['elapsed_seconds']:.5f}s")
             print(f"  Feasible = {best_sa['feasible']}")
 
             # 7. Basic assertions
@@ -431,7 +431,7 @@ class TestEvaluationIntegration:
                 "solver": ["CSP", best_sa["solver"]],
                 "f1": [csp_row["f1"], best_sa["f1"]],
                 "removal_pct": [csp_row["min_removal_pct"], best_sa["min_removal_pct"]],
-                "time_sec": [csp_row["time_seconds"], best_sa["time_seconds"]],
+                "time_sec": [csp_row["elapsed_seconds"], best_sa["elapsed_seconds"]],
                 "feasible": [csp_row["feasible"], best_sa["feasible"]],
             })
             comparison_df.to_csv(test_output_dir / "csp_sa_comparison.csv", index=False)
@@ -465,7 +465,7 @@ class TestEvaluationIntegration:
             print(f"\nSA ({best_sa['solver']}):")
             print(f"  F1 = {best_sa['f1']:.4f}")
             print(f"  Removals = {best_sa['min_removal_pct']:.2f}% of 120 rows")
-            print(f"  Time = {best_sa['time_seconds']:.5f}s")
+            print(f"  Time = {best_sa['elapsed_seconds']:.5f}s")
             print(f"  Feasible = {best_sa['feasible']}")
 
             assert best_sa["feasible"] is True, "SA solution should be feasible"
@@ -474,7 +474,7 @@ class TestEvaluationIntegration:
             print(f"CSP:")
             print(f"  F1 = {csp_row['f1']:.4f}")
             print(f"  Removals = {csp_row['min_removal_pct']:.2f}% of 120 rows")
-            print(f"  Time = {csp_row['time_seconds']:.5f}s")
+            print(f"  Time = {csp_row['elapsed_seconds']:.5f}s")
             print(f"  Feasible = {csp_row['feasible']}")
             
             assert csp_row["feasible"], "CSP solution should be feasible"

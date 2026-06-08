@@ -129,7 +129,7 @@ class TestBaseSolver:
 
     def test_mandatory_removals_simple(self, spec_small: ExperimentSpec) -> None:
         """Mandatory removals should include indices violating the HARD rule."""
-        # In small_measurements, m/z values are 100,110,...,190 (all inside [100,200]) → no violations
+        # In small_measurements, m/z values are 100,110,...,190 (all inside [100,200]) -> no violations
         mandatory = CSPSolver().get_mandatory_removals(spec_small)
         assert mandatory == set()
 

@@ -589,8 +589,8 @@ class TestEnginePublicAPI:
             Rule(id="R2", rule_type=RuleType.THRESHOLD, fields=["snr"],
                  params={"operator": ">", "value": 10}, description="", severity=Severity.SOFT, weight=1.5),
         ]
-        # R1 violations: indices [3,4] → 2 violations
-        # R2 violations: indices [2,4] → 2 violations
+        # R1 violations: indices [3,4] -> 2 violations
+        # R2 violations: indices [2,4] -> 2 violations
         # cost = (2 * 2.0 * 100) + (2 * 1.5 * 10) = 400 + 30 = 430
         cost = engine.cost(rules, sample_measurements, alpha=100, beta=10)
         assert cost == pytest.approx(430.0)

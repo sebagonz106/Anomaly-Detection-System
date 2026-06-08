@@ -30,7 +30,7 @@ class EvalMetrics:
         Harmonic mean of precision and recall. Rounded to 4 decimals.
     min_removal_pct : float
         Percentage of measurements removed (len(anomalies_detected) / n_total * 100).
-    time_seconds : float
+    elapsed_seconds : float
         Wall-clock execution time of the solver.
     iterations : int
         Number of iterations performed by the solver.
@@ -41,7 +41,7 @@ class EvalMetrics:
     recall: float
     f1: float
     min_removal_pct: float
-    time_seconds: float
+    elapsed_seconds: float
     iterations: int
     feasible: bool
 
@@ -50,7 +50,7 @@ def compute_metrics(
     anomalies_detected: List[int],
     ground_truth: List[int],
     n_total: int,
-    time_seconds: float,
+    elapsed_seconds: float,
     iterations: int,
     feasible: bool,
 ) -> EvalMetrics:
@@ -65,7 +65,7 @@ def compute_metrics(
         True anomaly indices (provided by the synthetic generator).
     n_total : int
         Total number of measurements in the original dataset.
-    time_seconds : float
+    elapsed_seconds : float
         Execution time of the solver (in seconds).
     iterations : int
         Number of iterations performed by the solver.
@@ -94,7 +94,7 @@ def compute_metrics(
         recall=round(recall, 4),
         f1=round(f1, 4),
         min_removal_pct=round(len(det) / n_total * 100, 2),
-        time_seconds=round(time_seconds, 4),
+        elapsed_seconds=round(elapsed_seconds, 4),
         iterations=iterations,
         feasible=feasible,
     )
