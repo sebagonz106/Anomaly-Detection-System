@@ -335,7 +335,7 @@ class RuleEngine:
                 if not cmp(result, target):
                     violations.append(m.index)
             except Exception:
-                # Any evaluation error → violation
+                # Any evaluation error -> violation
                 violations.append(m.index)
         return sorted(violations)
 
@@ -371,17 +371,22 @@ class RuleEngine:
             - fields[0] : field name that must be unique.
         """
         field = rule.fields[0]
-        seen: dict[Any, int] = {}
+        group_by = rule.group_by if rule.scope == RuleScope.GROUP else None
+        if group_by:
+            groups = self._group_measurements(measurements, group_by)
+        else:
+            groups = {None: measurements}
         duplicates = set()
-
-        for m in measurements:
-            val = m.get(field)
-            if val is not None:
-                if val in seen:
-                    duplicates.add(m.index)
-                    duplicates.add(seen[val])
-                else:
-                    seen[val] = m.index
+        for group_meas in groups.values():
+            seen = {}
+            for m in group_meas:
+                val = m.get(field)
+                if val is not None:
+                    if val in seen:
+                        duplicates.add(m.index)
+                        duplicates.add(seen[val])
+                    else:
+                        seen[val] = m.index
         return sorted(duplicates)
 
     # ------------------------------------------------------------------
@@ -542,51 +547,52 @@ class RuleEngine:
         order = rule.params.get("order", "increasing")
         field = rule.fields[0]
 
-        # Extract values, skip None
-        vals = []
-        for m in measurements:
-            v = m.get(field)
-            if v is None:
-                vals.append(0.0)
-            else:
-                try:
-                    vals.append(float(v))
-                except (ValueError, TypeError):
+        group_by = rule.group_by if rule.scope == RuleScope.GROUP else None
+        if group_by:
+            groups = self._group_measurements(measurements, group_by)
+        else:
+            groups = {None: measurements}
+        to_remove = set()
+
+        for group_meas in groups.values():
+            # Keep measurements in original order (group_meas is already ordered by appearance)
+            vals = []
+            for m in group_meas:
+                v = m.get(field)
+                if v is None:
                     vals.append(0.0)
+                else:
+                    try:
+                        vals.append(float(v))
+                    except (ValueError, TypeError):
+                        vals.append(0.0)
 
-        if order == "decreasing":
-            vals = [-v for v in vals]
-
-        # LIS O(n log n) with reconstruction
-        n = len(vals)
-        tails = []          # last element of LIS of length i+1
-        tails_idx = []      # index of that element
-        parent = [-1] * n   # previous index in LIS
-        pos = [-1] * n      # length of LIS ending at i
-
-        for i, v in enumerate(vals):
-            j = bisect.bisect_left(tails, v)
-            if j == len(tails):
-                tails.append(v)
-                tails_idx.append(i)
-            else:
-                tails[j] = v
-                tails_idx[j] = i
-            pos[i] = j
-            if j > 0:
-                parent[i] = tails_idx[j - 1]
-
-        # Reconstruct indices in LIS
-        lis_indices = set()
-        if tails_idx:
-            cur = tails_idx[-1]
-            while cur != -1:
-                lis_indices.add(cur)
-                cur = parent[cur]
-
-        # Indices not in LIS must be removed
-        all_indices = set(range(n))
-        to_remove = [measurements[i].index for i in (all_indices - lis_indices)]
+            if order == "decreasing":
+                vals = [-v for v in vals]
+                
+            # LIS
+            n = len(vals)
+            tails = []
+            tails_idx = []
+            parent = [-1] * n
+            for i, v in enumerate(vals):
+                j = bisect.bisect_left(tails, v)
+                if j == len(tails):
+                    tails.append(v)
+                    tails_idx.append(i)
+                else:
+                    tails[j] = v
+                    tails_idx[j] = i
+                if j > 0:
+                    parent[i] = tails_idx[j-1]
+            lis_indices = set()
+            if tails_idx:
+                cur = tails_idx[-1]
+                while cur != -1:
+                    lis_indices.add(cur)
+                    cur = parent[cur]
+            group_indices = {m.index for m in group_meas}
+            to_remove.update(group_indices - {group_meas[i].index for i in lis_indices})
         return sorted(to_remove)
 
     def _check_temporal_jump(self, rule: Rule, measurements: list[Measurement]) -> list[int]:
