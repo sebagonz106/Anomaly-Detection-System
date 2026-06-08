@@ -57,7 +57,7 @@ Anomaly-Detection-System/
 │   ├── domain/
 │   │   ├── models.py                # Core data structures
 │   │   ├── generator.py             # Synthetic dataset generator
-│   │   └── instances/               # Pre-generated JSON instances
+│   │   └── experiment_examples.json # Pre-generated JSON instances
 │   │
 │   ├── llm/
 │   │   ├── base_agent.py            # Abstract LLMAgent interface
@@ -76,6 +76,7 @@ Anomaly-Detection-System/
 │   │   ├── base_solver.py           # Abstract AnomalySolver interface
 │   │   ├── csp_solver.py            # Branch-and-Bound exact solver
 │   │   ├── sa_solver.py             # Simulated Annealing solver
+│   │   ├── hybrid_solver.py         # Exact solver with fallback to Simulated Annealing
 │   │   └── factory.py               # Solver factory from config
 │   │
 │   ├── evaluation/
@@ -88,7 +89,9 @@ Anomaly-Detection-System/
 │   └── main.py                     # Backend orchestrator
 │
 ├── tests/                       # Unit tests
-│   ├── test_generator.py               
+│   ├── test_evaluation.py               
+│   ├── test_generator.py
+│   ├── test_hybrid_solver.py                              
 │   ├── test_llm.py               
 │   ├── test_models.py               
 │   ├── test_rules.py              
@@ -145,7 +148,20 @@ E(S) = α · Σ(hard violations × weight)
 
 The `γ` term drives minimization of the removal set size. Two neighborhood operators are used: **flip** (toggle one measurement's active status) and **swap** (exchange two measurements' statuses), controlled by `swap_prob`. Temperature follows a geometric cooling schedule `T(t) = T₀ · cooling^t`. Suitable for arbitrarily large datasets.
 
-### Simulator (`simulation/generator.py`)
+### Hybrid Solver (`solvers/hybrid_solver.py`)
+
+Starts with an exact solver (csp_solver) until a time limit is exceeded (or a solution is found and returned); then fallbacks to a metaheuristics solver (sa_solver.py) to take advantage of its capability of obtaining a good solution in a considerably minor execution time. The SA energy function is:
+
+```
+E(S) = α · Σ(hard violations × weight)
+     + β · Σ(soft violations × weight)
+     + γ · (|removed_measurements| - lower_bound)
+     + r · (lower_bound - |removed_measurements|)
+```
+
+The `r` term penalizes taking a solution with fewer removals than the greatest removal quantity explored by the exact solver (checks for solutions increasing the number of removed measurements once it is sure there is no solution with the current amount of removals).
+
+### Simulator (`domain/generator.py`)
 
 `MassSpecSimulator` generates synthetic datasets for four experiment types, each with domain-specific anomaly injection:
 
@@ -182,24 +198,40 @@ Edit `config.yaml` before running. The most important options:
 
 ```yaml
 llm:
-  provider: ollama          # "ollama" | "anthropic"
+  provider: ollama          # "ollama" | "anthropic" | "openai"
   params:
     model: llama3.2
     base_url: http://localhost:11434
 
 solver:
-  default: sa               # "sa" | "csp"
+  default: hybrid               # "sa" | "csp" | "hybrid"
   sa:
     T_initial:  1.0
     T_final:    0.001
     cooling:    0.995
-    max_iter:   15000
-    alpha:      100.0       # hard rule violation penalty
-    beta:       10.0        # soft rule violation penalty
-    gamma:      1.0         # removal size penalty
+    max_iter:   250000
+    alpha:      100.0       # hard violation weight
+    beta:       10.0        # soft violation weight
+    gamma:      1.0         # removed measurement weight
     seed:       42
   csp:
-    max_removals: 50
+    max_removals: 50        # safety search limit
+  hybrid:
+    time_limit_csp: 15
+    max_removals_csp: 50
+    plateau_iterations: 500
+    restart_temperature_multiplier: 2.0
+    max_restarts: 3
+    sa_kwargs:
+      alpha: 100
+      beta: 10
+      gamma: 1
+      cooling: 0.995
+      max_iter: 250000
+
+benchmark:
+  n_instances: 20
+  solvers: [csp, sa]
 ```
 
 **To use Ollama (local, default):**
@@ -232,7 +264,7 @@ Prepare three files:
 Then run:
 
 ```bash
-python main.py \
+python cli.py \
   --input       data.csv \
   --description description.txt \
   --rules       rules.txt \
@@ -244,7 +276,7 @@ Results are saved to `results/result.json`, including detected anomaly indices, 
 To use the exact CSP solver instead:
 
 ```bash
-python main.py --input data.csv --description description.txt --rules rules.txt --solver csp
+python cli.py --input data.csv --description description.txt --rules rules.txt --solver csp
 ```
 
 ### Generate synthetic test instances
@@ -263,7 +295,7 @@ sim.save_instances(sim.generate_batch())
 Compares three SA configurations and the CSP solver across all experiment types and anomaly rates (5%, 10%, 20%, 30%), producing evaluation tables and plots:
 
 ```bash
-python main.py --benchmark
+python cli.py --benchmark
 ```
 
 Output files in `results/`:
