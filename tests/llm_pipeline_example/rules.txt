@@ -1,0 +1,5 @@
+1. m/z values must be between 100 and 1000 Da.
+2. Signal-to-noise ratio (SNR) should be greater than 0.5.
+3. Intensity must be positive.
+4. Retention time should increase monotonically with index (no decreasing RT).
+5. m/z values should be unique (no duplicate m/z).

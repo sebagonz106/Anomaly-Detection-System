@@ -1,0 +1,1 @@
+Low-resolution survey mass spectrometry scan. Each data point is a detected peak with m/z, intensity, noise estimate, signal-to-noise ratio (SNR), and retention time. The instrument has a mass range of 100–1000 Da and typical SNR above 10.
