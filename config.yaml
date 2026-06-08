@@ -10,11 +10,11 @@ solver:
     T_initial:  1.0
     T_final:    0.001
     cooling:    0.995
-    max_iter:   250000
+    max_iter:   100000
     alpha:      100.0       # hard violation weight
     beta:       10.0        # soft violation weight
     gamma:      1.0         # removed measurement weight
-    seed:       42
+    seed:       16
   csp:
     max_removals: 50        # safety search limit
   hybrid:
@@ -28,8 +28,14 @@ solver:
       beta: 10
       gamma: 1
       cooling: 0.995
-      max_iter: 250000
+      max_iter: 50000
+      seed: 16
 
 benchmark:
   n_instances: 20
   solvers: [csp, sa]
+
+generator:
+  seed: 16
+  individual_anomaly_rate: 0.25
+  global_anomaly_rate: 0.2
