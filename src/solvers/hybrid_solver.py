@@ -110,12 +110,11 @@ class HybridSolver(AnomalySolver):
 
         forced = self.get_mandatory_removals(spec)
         forced_list = sorted(forced)
+        max_removals = max(min(n, len(forced_list) + 10), self.max_removals_csp)
 
-        for k in range(len(forced_list), n + 1):
-            if k > self.max_removals_csp:
-                break
+        for k in range(len(forced_list), max_removals + 1):
             if time.perf_counter() - t0 > timeout:
-                return None, k, iterations
+                return None, k - 1, iterations
 
             remaining_needed = k - len(forced_list)
             if remaining_needed < 0:
@@ -132,7 +131,7 @@ class HybridSolver(AnomalySolver):
             for to_remove in combos:
                 iterations += 1
                 if time.perf_counter() - t0 > timeout:
-                    return None, k, iterations
+                    return None, k - 1, iterations
 
                 to_remove_set = set(to_remove)
                 clean = self._get_clean_measurements(spec, to_remove_set)
@@ -143,13 +142,13 @@ class HybridSolver(AnomalySolver):
                         clean_dataset=clean,
                         violations_per_rule=self.engine.all_violations(spec.rules, clean),
                         explanations={},
-                        solver_used="HybridCSP",
+                        solver_used="HybridCSP ",
                         iterations=iterations,
                         elapsed_seconds=time.perf_counter() - t0,
                     )
                     return result, k, iterations
 
-        return None, n + 1, iterations
+        return None, max_removals, iterations
 
     # ------------------------------------------------------------------
     # SA in reduced space (with plateau detection and restarts)
@@ -349,15 +348,15 @@ class HybridSolver(AnomalySolver):
 
     def solve(self, spec: ExperimentSpec, free_indices: Optional[List[int]] = None) -> AnomalyResult:
         # Step 1: CSP with timeout
+        mandatory = self.get_mandatory_removals(spec)
         solution, lower_bound, iterations_csp = self._csp_search_with_timeout(spec, self.time_limit_csp)
         if solution is not None:
-            solution.solver_used = f"Hybrid(CSP-optimal, removals={len(solution.anomalies)})"
+            solution.solver_used = f"Hybrid(CSP-optimal, mandatory_removals={len(mandatory)}, removals={len(solution.anomalies)}, iterations= {iterations_csp})"
             return solution
 
         # Step 2: No solution found; use lower bound and mandatory removals
-        mandatory = self.get_mandatory_removals(spec)
         lower_bound = max(lower_bound, len(mandatory))
         result = self._sa_in_reduced_space(spec, mandatory, lower_bound)
-        result.solver_used = f"Hybrid(CSP->SA, lower_bound={lower_bound}, {result.solver_used})"
+        result.solver_used = f"Hybrid(CSP->SA, mandatory_removals={len(mandatory)}, csp_iterations= {iterations_csp}, lower_bound={lower_bound}, {result.solver_used})"
 
         return result
