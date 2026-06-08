@@ -340,6 +340,7 @@ class MassSpecSimulator:
         n_proteins: int = 50,
         peptides_per_protein: int = 5,
         intensity_scale: float = 1e7,
+        log2_sigma: float = 0.3,  # biological variation
         anomaly_rate: float = 0.10,
         inject_global: bool = False,
         global_anomaly_rate: Optional[float] = None,
@@ -369,6 +370,8 @@ class MassSpecSimulator:
             Maximum (expected) peptides per protein for coverage calculation.
         intensity_scale : float
             Mean intensity for the exponential distribution (arbitrary units).
+        log2_sigma : float, default=0.3
+            Sigma used in generating log2_ratio as N(0, log2_sigma)
         anomaly_rate : float
             Per-peptide probability of injecting an anomaly.
         inject_global : bool, default=False
@@ -397,11 +400,15 @@ class MassSpecSimulator:
 
             for j in range(n_pep_detected):
                 intensity_a = float(self.rng.exponential(scale=intensity_scale))
-                intensity_b = float(self.rng.exponential(scale=intensity_scale))
-                ratio       = intensity_a / max(intensity_b, 1.0)
                 atype: str | None = None
 
-                if self.rng.random() < anomaly_rate:
+                if self.rng.random() >= anomaly_rate:
+                    # Normal: realistic fold change
+                    log2_ratio = float(self.rng.normal(0.0, log2_sigma))
+                    ratio = 2.0 ** log2_ratio
+                    intensity_b = intensity_a / ratio
+                else:
+                    # Anomaly injection
                     atype = str(
                         self.rng.choice(
                             ["extreme_ratio", "zero_intensity", "duplicate_peptide"]
@@ -409,23 +416,19 @@ class MassSpecSimulator:
                     )
                     if atype == "extreme_ratio":
                         ratio = float(self.rng.uniform(50.0, 500.0))
-                        # Back-calculate intensity_a to be consistent
-                        intensity_a = ratio * intensity_b
-
+                        intensity_b = intensity_a / ratio
                     elif atype == "zero_intensity":
                         intensity_a = 0.0
                         ratio = 0.0
-
+                        intensity_b = float(self.rng.exponential(scale=intensity_scale))
                     elif atype == "duplicate_peptide":
-                        # The duplicate row is flagged; its content is otherwise normal.
-                        # The uniqueness rule in the RuleEngine will detect it.
-                        pass
-
+                        # Keep normal values; uniqueness rule will detect duplicate later.
+                        log2_ratio = float(self.rng.normal(0.0, log2_sigma))
+                        ratio = 2.0 ** log2_ratio
+                        intensity_b = intensity_a / ratio
                     anomaly_indices.append(global_index)
 
-                log2_ratio = float(
-                    np.log2(max(ratio, 1e-9))
-                )
+                log2_ratio = np.log2(max(ratio, 1e-9))
 
                 measurements.append(
                     Measurement(
@@ -436,7 +439,7 @@ class MassSpecSimulator:
                             "intensity_A":       round(intensity_a, 2),
                             "intensity_B":       round(intensity_b, 2),
                             "ratio":             round(ratio, 4),
-                            "log2_ratio":        round(log2_ratio, 4),
+                            "log2_ratio":        round(float(log2_ratio), 4),
                             "coverage":          coverage,
                             "expected_peptides": int(peptides_per_protein),
                         },
@@ -803,7 +806,7 @@ class MassSpecSimulator:
                     new_rt = prev_rt - self.rng.uniform(0.5, 5.0)
                     m.fields["rt"] = round(max(0.0, new_rt), 3)
                 else:
-                    # First measurement: make it larger than the second (still non‑monotonic)
+                    # First measurement: make it larger than the second (still non-monotonic)
                     if n > 1:
                         next_rt = measurements[1].fields.get("rt", 10.0)
                         m.fields["rt"] = round(next_rt + self.rng.uniform(1.0, 10.0), 3)
@@ -900,7 +903,7 @@ if __name__ == "__main__":
     )
     paths = sim.save_instances(batch, path=args.output)
 
-    print(f"Generated {len(paths)} instance(s) → {args.output}")
+    print(f"Generated {len(paths)} instance(s) -> {args.output}")
     for inst in batch:
         info = sim.describe_instance(inst)
         print(
