@@ -59,6 +59,7 @@ import csv
 import json
 import logging
 import time
+import sys
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -81,6 +82,9 @@ _PROJECT_ROOT: Path = _SRC_DIR.parent
 _EXAMPLES_PATH: Path = _SRC_DIR / "domain" / "experiment_examples.json"
 _DEFAULT_CONFIG_PATH: Path = _PROJECT_ROOT / "config.yaml"
 _RESULTS_DIR: Path = _PROJECT_ROOT / "results"
+
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Logging
@@ -739,7 +743,7 @@ class AnomalyDetectionBackend:
 
     def run_basic_experiment(
         self,
-        experiment_type: str,
+        experiment_type: Optional[str],
         measurements: Optional[List[Measurement]] = None,
         solver_name: Optional[str] = None,
         ground_truth: Optional[List[int]] = None,
@@ -758,9 +762,9 @@ class AnomalyDetectionBackend:
 
         Parameters
         ----------
-        experiment_type : str
+        experiment_type : str, optional
             Built-in type identifier (``"ms1"``, ``"dda"``, ``"proteomics"``,
-            ``"isotope"``).
+            ``"isotope"``). When None raises ExperimentNotFoundError
         measurements : list[Measurement], optional
             Pre-loaded data to analyse.  When ``None``, synthetic data is
             generated using *n*, *anomaly_rate*, and *seed*.
@@ -787,6 +791,9 @@ class AnomalyDetectionBackend:
             Fully populated result including the ``ExperimentSpec``,
             ``AnomalyResult``, and optional ``EvalMetrics``.
         """
+        if experiment_type is None:
+            raise ExperimentNotFoundError("No experiment type provided")
+        
         template = self.get_experiment_template(experiment_type)
 
         # Auto-generate data when none is provided
