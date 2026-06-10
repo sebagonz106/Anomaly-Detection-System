@@ -2,7 +2,7 @@
 Simulated Annealing solver for anomaly detection.
 
 This is the recommended solver for large datasets (n > 200). It finds
-high‑quality (near‑optimal) solutions quickly.
+high-quality (near-optimal) solutions quickly.
 
 Energy function:
     E(S) = α * Σ(hard violations * weight)
@@ -146,7 +146,7 @@ class SimulatedAnnealingSolver(AnomalySolver):
 
     def solve(self, spec: ExperimentSpec, free_indices: List[int] = []) -> AnomalyResult:
         """
-        Run Simulated Annealing to find a near‑optimal set of anomalies.
+        Run Simulated Annealing to find a near-optimal set of anomalies.
 
         Returns
         -------
@@ -156,7 +156,7 @@ class SimulatedAnnealingSolver(AnomalySolver):
         t0 = time.perf_counter()
         n = len(spec.measurements)
 
-        # Pre‑compute mandatory removals based on individual HARD rule violations
+        # Pre-compute mandatory removals based on individual HARD rule violations
         if not free_indices:
             free_indices = [i for i in range(n) if i not in self.get_mandatory_removals(spec)]
 

@@ -26,9 +26,9 @@ without ambiguity.
 ## 2. Directory Structure
 
 ```
-gui/                                  ← sibling to src/, at project root
+ui/                                  ← sibling to src/, at project root
 │
-├── __init__.py                       ← empty; marks gui as a package
+├── __init__.py                       ← empty; marks ui as a package
 ├── app.py                            ← entry point: builds and launches the app
 ├── backend_bridge.py                 ← singleton backend + safe wrappers
 │
@@ -36,7 +36,10 @@ gui/                                  ← sibling to src/, at project root
 │   ├── __init__.py
 │   ├── detection_tab.py              ← Tab 1 — run experiments, view results
 │   ├── config_tab.py                 ← Tab 2 — edit and reload configuration
-│   └── benchmark_tab.py             ← Tab 3 — benchmark solvers, view plots
+│   ├── benchmark_tab.py              ← Tab 3 — benchmark solvers, view plots
+│   ├── generation_tab.py             ← Tab 4 — generate dataset, view results
+│   ├── inspection_tab.py             ← Tab 5 — generate dataset, inspect violated rules
+│   └── results_viewer_tab.py         ← Tab 6 — load previous experiment
 │
 ├── components/
 │   ├── __init__.py
@@ -50,7 +53,7 @@ gui/                                  ← sibling to src/, at project root
     └── constants.py                  ← palette, labels, shared choice lists
 ```
 
-Place `gui/` at the project root:
+Place `ui/` at the project root:
 
 ```
 project_root/
@@ -63,7 +66,7 @@ project_root/
 │   ├── rules/
 │   ├── solvers/
 │   └── evaluation/
-├── gui/               ← NEW
+├── ui/               ← NEW
 │   └── ...
 ├── results/
 └── tests/
@@ -130,7 +133,7 @@ project_root/
 
 ## 5. File-by-File Implementation
 
-### 5.1 `gui/utils/constants.py`
+### 5.1 `ui/utils/constants.py`
 
 **Purpose:** single source of all display labels, palette hex values, and
 repeated choice lists. No logic — only data.
@@ -230,7 +233,7 @@ body, .gradio-container { background: var(--surface) !important; }
 
 ---
 
-### 5.2 `gui/utils/formatters.py`
+### 5.2 `ui/utils/formatters.py`
 
 **Purpose:** Pure functions that convert backend domain objects into display-ready
 Python primitives (strings, dicts, DataFrames, HTML snippets). No Gradio imports.
@@ -356,7 +359,7 @@ def benchmark_df_to_summary_html(summary_df: pd.DataFrame) -> str:
 
 ---
 
-### 5.3 `gui/backend_bridge.py`
+### 5.3 `ui/backend_bridge.py`
 
 **Purpose:** Import-path management plus a thread-safe singleton backend.
 All tabs import `get_backend()` from here; they never call `create_backend()` directly.
@@ -567,7 +570,7 @@ def safe_save_results(pipeline_result: PipelineResult) -> Tuple[Optional[str], s
 
 ---
 
-### 5.4 `gui/components/metrics_card.py`
+### 5.4 `ui/components/metrics_card.py`
 
 **Purpose:** Build the HTML string for the four-metric card row.
 No Gradio components — returns raw HTML for injection into `gr.HTML`.
@@ -649,7 +652,7 @@ def build_solver_info_html(anomaly_result) -> str:
 
 ---
 
-### 5.5 `gui/components/violations_table.py`
+### 5.5 `ui/components/violations_table.py`
 
 **Purpose:** Build the violations DataFrame for `gr.DataFrame`.
 
@@ -707,7 +710,7 @@ def build_anomaly_df(
 
 ---
 
-### 5.6 `gui/components/results_panel.py`
+### 5.6 `ui/components/results_panel.py`
 
 **Purpose:** Build the reusable right-panel layout for detection results.
 Returns a dict of `gr.Component` references so the parent tab can wire them
@@ -813,7 +816,7 @@ def build_results_panel() -> dict:
 
 ---
 
-### 5.7 `gui/tabs/detection_tab.py`
+### 5.7 `ui/tabs/detection_tab.py`
 
 **Purpose:** Implement Tab 1 — Detection. Handles both built-in template mode
 (use cases 1, 2, 3, 5) and custom CSV + LLM mode (use cases 4, 6, 8, 10, 13).
@@ -839,20 +842,20 @@ import gradio as gr
 import pandas as pd
 from typing import Optional
 
-from gui.backend_bridge import (
+from ui.backend_bridge import (
     get_backend,
     safe_run_basic_experiment,
     safe_run_full_pipeline,
     safe_save_results,
 )
-from gui.components.results_panel import build_results_panel
-from gui.components.metrics_card import build_metrics_html, build_solver_info_html
-from gui.components.violations_table import build_violations_df, build_anomaly_df
-from gui.utils.formatters import (
+from ui.components.results_panel import build_results_panel
+from ui.components.metrics_card import build_metrics_html, build_solver_info_html
+from ui.components.violations_table import build_violations_df, build_anomaly_df
+from ui.utils.formatters import (
     measurements_preview_dataframe,
     result_to_status_line,
 )
-from gui.utils.constants import EXPERIMENT_TYPES, EXPERIMENT_LABELS, SOLVER_OPTIONS
+from ui.utils.constants import EXPERIMENT_TYPES, EXPERIMENT_LABELS, SOLVER_OPTIONS
 
 
 def _build_explanations_html(explanations: dict) -> str:
@@ -1272,7 +1275,7 @@ def build_detection_tab() -> None:
 
 ---
 
-### 5.8 `gui/tabs/config_tab.py`
+### 5.8 `ui/tabs/config_tab.py`
 
 **Purpose:** Implement Tab 2 — Configuration (use cases 9, 15).
 Reads the live config from the backend and renders one widget per
@@ -1328,8 +1331,8 @@ State: none (config is always fetched fresh from backend)
 """
 
 import gradio as gr
-from gui.backend_bridge import get_backend, safe_update_config, safe_reload_config
-from gui.utils.constants import LLM_PROVIDERS, SOLVER_OPTIONS
+from ui.backend_bridge import get_backend, safe_update_config, safe_reload_config
+from ui.utils.constants import LLM_PROVIDERS, SOLVER_OPTIONS
 
 
 def _load_current_config() -> dict:
@@ -1634,7 +1637,7 @@ def build_config_tab() -> None:
 
 ---
 
-### 5.9 `gui/tabs/benchmark_tab.py`
+### 5.9 `ui/tabs/benchmark_tab.py`
 
 **Purpose:** Implement Tab 3 — Benchmark & Evaluation (use cases 7, 11, 14).
 
@@ -1672,9 +1675,9 @@ import gradio as gr
 import pandas as pd
 from pathlib import Path
 
-from gui.backend_bridge import get_backend, safe_run_benchmark
-from gui.utils.formatters import benchmark_df_to_summary_html
-from gui.utils.constants import EXPERIMENT_TYPES, EXPERIMENT_LABELS
+from ui.backend_bridge import get_backend, safe_run_benchmark
+from ui.utils.formatters import benchmark_df_to_summary_html
+from ui.utils.constants import EXPERIMENT_TYPES, EXPERIMENT_LABELS
 
 
 _RESULTS_DIR = Path(__file__).parent.parent.parent / "results"
@@ -1943,7 +1946,7 @@ def build_benchmark_tab() -> None:
 
 ---
 
-### 5.10 `gui/app.py`
+### 5.10 `ui/app.py`
 
 **Purpose:** Entry point. Assembles all tabs inside a single `gr.Blocks` instance
 and launches the server.
@@ -1955,9 +1958,9 @@ app.py
 Main entry point for the Anomaly Detection System GUI.
 
 Run with:
-    python gui/app.py
+    python ui/app.py
     # or
-    python gui/app.py --port 7860 --share
+    python ui/app.py --port 7860 --share
 
 Initialises the singleton backend (via backend_bridge.get_backend()),
 then assembles all tabs and launches the Gradio server.
@@ -1967,11 +1970,11 @@ import argparse
 import gradio as gr
 
 # Force backend initialisation early so import errors are caught at startup
-from gui.backend_bridge import get_backend
-from gui.tabs.detection_tab  import build_detection_tab
-from gui.tabs.config_tab     import build_config_tab
-from gui.tabs.benchmark_tab  import build_benchmark_tab
-from gui.utils.constants     import APP_CSS
+from ui.backend_bridge import get_backend
+from ui.tabs.detection_tab  import build_detection_tab
+from ui.tabs.config_tab     import build_config_tab
+from ui.tabs.benchmark_tab  import build_benchmark_tab
+from ui.utils.constants     import APP_CSS
 
 
 def build_app() -> gr.Blocks:
@@ -2142,16 +2145,16 @@ the only cross-tab resource and it is thread-safe via a lock.
 
 ```bash
 # From the project root
-python gui/app.py
+python ui/app.py
 
 # With a public share link
-python gui/app.py --share
+python ui/app.py --share
 
 # On a different port
-python gui/app.py --port 8080
+python ui/app.py --port 8080
 
 # Debug mode (Python tracebacks visible in browser)
-python gui/app.py --debug
+python ui/app.py --debug
 ```
 
 `requirements.txt` additions needed:

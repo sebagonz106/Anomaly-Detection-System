@@ -563,7 +563,7 @@ class MassSpecSimulator:
                 global_index += 1
 
         if inject_global:
-            # no additional anomalies implemented – kept for future extension
+            # no additional anomalies implemented - kept for future extension
             pass
         
         return measurements, anomaly_indices

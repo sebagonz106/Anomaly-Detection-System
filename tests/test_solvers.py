@@ -3,9 +3,9 @@ Comprehensive test suite for anomaly detection solvers.
 
 This file tests:
 
-- base_solver.py: mandatory removals pre‑computation.
+- base_solver.py: mandatory removals pre-computation.
 - csp_solver.py: exact minimal anomaly detection.
-- sa_solver.py: heuristic near‑optimal detection.
+- sa_solver.py: heuristic near-optimal detection.
 - factory.py: solver creation from configuration.
 
 The tests use small (n < 20) and medium (n ≈ 100) synthetic datasets
@@ -125,7 +125,7 @@ def spec_medium(medium_measurements: List[Measurement], hard_range_rule: Rule, s
 # =============================================================================
 
 class TestBaseSolver:
-    """Test the static method for mandatory removal pre‑computation."""
+    """Test the static method for mandatory removal pre-computation."""
 
     def test_mandatory_removals_simple(self, spec_small: ExperimentSpec) -> None:
         """Mandatory removals should include indices violating the HARD rule."""
@@ -244,7 +244,7 @@ class TestCSPSolver:
 # =============================================================================
 
 class TestSASolver:
-    """Test Simulated Annealing solver (near‑optimal)."""
+    """Test Simulated Annealing solver (near-optimal)."""
 
     def test_sa_no_anomalies(self, spec_small: ExperimentSpec) -> None:
         """If all data is clean, SA should remove nothing (or very few)."""
@@ -274,8 +274,8 @@ class TestSASolver:
         assert result.cost_history[0] >= result.cost_history[-1]
 
     def test_sa_respects_mandatory_removals(self, spec_small: ExperimentSpec) -> None:
-        """SA should never re‑include a mandatory removal."""
-        # Create a mandatory removal by adding an out‑of‑range measurement
+        """SA should never re-include a mandatory removal."""
+        # Create a mandatory removal by adding an out-of-range measurement
         bad = Measurement(index=10, fields={"mz": 300.0, "intensity": 1000})
         spec_small.measurements.append(bad)
         solver = SimulatedAnnealingSolver(seed=42, max_iter=1000)

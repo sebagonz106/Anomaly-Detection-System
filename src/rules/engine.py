@@ -395,7 +395,7 @@ class RuleEngine:
 
     def _check_zscore(self, rule: Rule, measurements: list[Measurement]) -> list[int]:
         """
-        Flag measurements with z‑score > threshold.
+        Flag measurements with z-score > threshold.
 
         Rule parameters:
             - threshold (float): default 3.0
@@ -860,7 +860,7 @@ class RuleEngine:
                 violations.append(m.index)
                 continue
             seq_str = str(seq)
-            # Count cleavage sites (excluding C‑terminal)
+            # Count cleavage sites (excluding C-terminal)
             missed = len(re.findall(pattern, seq_str[:-1])) if len(seq_str) > 1 else 0
             if missed > max_missed:
                 violations.append(m.index)

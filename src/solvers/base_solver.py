@@ -37,7 +37,7 @@ class AnomalySolver(ABC):
     @abstractmethod
     def solve(self, spec: ExperimentSpec, free_indices: List[int] = []) -> AnomalyResult:
         """
-        Find the minimal (or near‑minimal) set of anomalies.
+        Find the minimal (or near-minimal) set of anomalies.
 
         Parameters
         ----------
@@ -48,7 +48,7 @@ class AnomalySolver(ABC):
         -------
         AnomalyResult
             Result containing anomalies, cleaned dataset, violations
-            per rule, and solver‑specific metadata.
+            per rule, and solver-specific metadata.
 
         Raises
         ------

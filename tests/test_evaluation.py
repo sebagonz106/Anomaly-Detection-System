@@ -164,7 +164,7 @@ class TestEvaluationIntegration:
             for solver_name, history in solvers.items():
                 assert isinstance(history, list)
                 assert len(history) > 0
-                # History should be non‑increasing (roughly)
+                # History should be non-increasing (roughly)
                 assert history[0] >= history[-1]
 
         # CSP should have run (since small_threshold high)
@@ -273,7 +273,7 @@ class TestEvaluationIntegration:
             },
         ]
 
-        # 3. Wrap into a single‑instance list
+        # 3. Wrap into a single-instance list
         instance = {
             "experiment_type": "ms1",
             "anomaly_rate": 0.10,
@@ -300,7 +300,7 @@ class TestEvaluationIntegration:
         for cfg in SA_CONFIGS.keys():
             assert cfg in cost_histories["ms1_ar10"]
 
-        # 7. (Optional) check execution time – SA should finish in < 30 seconds
+        # 7. (Optional) check execution time - SA should finish in < 30 seconds
         assert (df["elapsed_seconds"] < 30).all()
 
         # 8. Generate and save a convergence plot for the first SA config
@@ -312,7 +312,7 @@ class TestEvaluationIntegration:
         )
         assert (test_output_dir / "convergence_high_complexity.png").exists()
 
-        print("\nHigh‑complexity test passed. F1 scores:")
+        print("\nHigh-complexity test passed. F1 scores:")
         print(df[["solver", "f1", "elapsed_seconds"]])
 
     @pytest.mark.very_slow
@@ -373,7 +373,7 @@ class TestEvaluationIntegration:
             },
         ]
 
-        # 3. Wrap into a single‑instance list
+        # 3. Wrap into a single-instance list
         instance = {
             "experiment_type": "ms1",
             "anomaly_rate": 0.10,

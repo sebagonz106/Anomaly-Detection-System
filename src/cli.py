@@ -387,7 +387,7 @@ def cmd_detect(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> in
     else:
         # Basic mode: built-in template rules, no LLM required
         _banner(
-            f"Anomaly Detection  —  Basic Mode  [{exp_type.upper()}]",
+            f"Anomaly Detection  —  Basic Mode  [{exp_type.upper() if exp_type else "???"}]",
             "Using built-in template rules — no LLM required.",
         )
         _kv("Experiment type", exp_type)
@@ -439,7 +439,7 @@ def cmd_detect(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> in
     if not args.no_save:
         out = backend.save_results(result, output_path=getattr(args, "output", None))
         _section("Output")
-        _ok(f"Result saved → {out}")
+        _ok(f"Result saved ->{out}")
 
     print()
     return 0
@@ -457,8 +457,8 @@ def cmd_generate(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> 
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.batch:
-        types = args.types or None   # None → generator defaults to all four
-        rates = args.rates or None   # None → generator defaults to [0.05, 0.10, 0.20, 0.30]
+        types = args.types or None   # None ->generator defaults to all four
+        rates = args.rates or None   # None ->generator defaults to [0.05, 0.10, 0.20, 0.30]
         _banner("Synthetic Data Generator  —  Batch Mode")
         _kv("Types",            ", ".join(types) if types else "ms1 · dda · proteomics · isotope")
         _kv("Rates",            str(rates) if rates else "0.05 · 0.10 · 0.20 · 0.30")
@@ -479,7 +479,7 @@ def cmd_generate(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> 
             return 1
 
         paths = backend._simulator.save_instances(instances, path=str(out_dir))
-        print(f"  Generated {len(paths)} instance(s) → {out_dir}\n")
+        print(f"  Generated {len(paths)} instance(s) ->{out_dir}\n")
         for inst, path in zip(instances, paths):
             info = backend._simulator.describe_instance(inst)
             print(
@@ -487,7 +487,7 @@ def cmd_generate(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> 
                 f"  rate={info['anomaly_rate']:.0%}"
                 f"  n={info['n_total']:>4d}"
                 f"  anomalies={info['n_anomalies']:>3d}"
-                f"  → {Path(path).name}"
+                f"  ->{Path(path).name}"
             )
 
     else:
@@ -534,7 +534,7 @@ def cmd_generate(args: argparse.Namespace, backend: AnomalyDetectionBackend) -> 
                 f"[{exp_type:>12s}]"
                 f"  {len(meas):>4d} measurements"
                 f"  {len(gt):>3d} anomalies"
-                f"  → {out_file.name}"
+                f"  ->{out_file.name}"
             )
 
     print()

@@ -1,8 +1,8 @@
 """
-Unit tests for the synthetic mass‑spectrometry data generator.
+Unit tests for the synthetic mass-spectrometry data generator.
 
 These tests verify correct generation of four experiment types (MS1, DDA,
-proteomics, isotope), anomaly injection, ground‑truth tracking, serialisation,
+proteomics, isotope), anomaly injection, ground-truth tracking, serialisation,
 and reproducibility.  The tests use pytest fixtures to keep the code DRY and
 to ensure each test starts with a fresh simulator instance.
 
@@ -111,7 +111,7 @@ def test_ms1_anomaly_injection(sim: MassSpecSimulator) -> None:
     rate = 0.2
     meas, gt = sim.generate_ms1(n=n, anomaly_rate=rate)
 
-    # Count how many measurements have a non‑'none' anomaly_type
+    # Count how many measurements have a non-'none' anomaly_type
     anomaly_cnt = sum(1 for m in meas if m.raw_row.get("anomaly_type") != "none")
     expected_cnt_low = int(n * rate * 0.7)   # allow some random variation
     expected_cnt_high = int(n * rate * 1.3)
@@ -201,7 +201,7 @@ def test_proteomics_output_structure(sim: MassSpecSimulator) -> None:
     for m in meas:
         coverage = m.fields["coverage"]
         expected_peptides = m.fields["expected_peptides"]
-        n_detected = m.fields["peptide_index"] + 1  # index from 0, but we need per‑protein count
+        n_detected = m.fields["peptide_index"] + 1  # index from 0, but we need per-protein count
         # Not easy to check exact coverage; just ensure it's between 0 and 1
         assert 0.0 <= coverage <= 1.0
         # And that it matches at the row level? Coverage is same for all peptides of a protein.
@@ -247,7 +247,7 @@ def test_isotope_pattern_length(sim: MassSpecSimulator) -> None:
     # Check monotonic decrease of theoretical intensities for each compound?
     for i in range(0, len(meas), iso_per):
         theo_vals = [meas[i + k].fields["theoretical_intensity"] for k in range(iso_per)]
-        # Theoretical pattern should be non‑increasing
+        # Theoretical pattern should be non-increasing
         assert all(theo_vals[k] >= theo_vals[k+1] for k in range(len(theo_vals)-1))
 
 
@@ -493,7 +493,7 @@ def test_save_instances_respects_counter(sim: MassSpecSimulator) -> None:
 
 def test_isotope_pattern_extrapolation(sim: MassSpecSimulator) -> None:
     """_build_isotope_pattern correctly truncates and extrapolates."""
-    # Request a shorter pattern than the built‑in one
+    # Request a shorter pattern than the built-in one
     short = sim._build_isotope_pattern(3)
     assert len(short) == 3
     assert short == [1.0, 0.55, 0.18]
