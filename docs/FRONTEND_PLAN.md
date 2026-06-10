@@ -959,7 +959,7 @@ def build_detection_tab() -> None:
                         label="Dataset Size (n)",
                     )
                     anomaly_rate_slider = gr.Slider(
-                        minimum=0.01, maximum=0.40, step=0.01, value=0.10,
+                        minimum=0.01, maximum=0.99, step=0.01, value=0.10,
                         label="Anomaly Rate",
                     )
 
@@ -1035,11 +1035,11 @@ def build_detection_tab() -> None:
                             label="Dataset Size (n, if generating)",
                         )
                         anomaly_rate_custom = gr.Slider(
-                            minimum=0.01, maximum=0.40, step=0.01, value=0.10,
+                            minimum=0.01, maximum=0.99, step=0.01, value=0.10,
                             label="Anomaly Rate (if generating)",
                         )
                     with gr.Row():
-                        seed_custom    = gr.Number(value=42, label="Seed", precision=0)
+                        seed_custom    = gr.Number(value=42, label="Random Seed", precision=0, minimum=0, maximum=4294967295)
                         inject_global_custom = gr.Checkbox(
                             value=False, label="Inject Global Anomalies"
                         )
