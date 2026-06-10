@@ -43,7 +43,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 10,
         "gamma": 1,
         "cooling": 0.995,
-        "max_iter": 250000,
+        "max_iter": 50000,
         "seed": 42,
     },
     "SA-strict": {
@@ -51,7 +51,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 5,
         "gamma": 2,
         "cooling": 0.998,
-        "max_iter": 500000,
+        "max_iter": 100000,
         "seed": 42,
     },
     "SA-soft": {
@@ -59,7 +59,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 50,
         "gamma": 1,
         "cooling": 0.990,
-        "max_iter": 150000,
+        "max_iter": 50000,
         "seed": 42,
     },
 }
