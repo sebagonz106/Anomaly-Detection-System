@@ -1034,8 +1034,10 @@ class AnomalyDetectionBackend:
         custom_instances: Optional[List[Dict[str, Any]]] = None,
         custom_rules_per_type: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         include_csp: bool = True,
-        small_threshold: int = 150,
-        max_csp_removals: int = 50,
+        small_threshold: int = 40,
+        max_csp_removals: int = 20,
+        use_hybrid_solver: bool = True,
+        hybrid_time_limit_csp: float = 25.0,
         save_csv: bool = True,
         generate_plots: bool = True,
         output_dir: Optional[Union[str, Path]] = None,
@@ -1121,6 +1123,8 @@ class AnomalyDetectionBackend:
             include_csp_for_small=include_csp,
             small_threshold=small_threshold,
             max_csp_removals=max_csp_removals,
+            use_hybrid_solver=use_hybrid_solver,
+            hybrid_time_limit_csp=hybrid_time_limit_csp,
         )
 
         smry = summary_table(df) if not df.empty else pd.DataFrame()

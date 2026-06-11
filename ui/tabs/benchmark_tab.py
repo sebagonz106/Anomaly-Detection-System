@@ -93,7 +93,7 @@ def build_benchmark_tab() -> None:
                     value=True, label="Include CSP Solver"
                 )
 
-            with gr.Accordion("Advanced Options", open=False):
+            with gr.Accordion("Advanced Options", open=False) as csp_options_group:
                 with gr.Row():
                     small_threshold_num = gr.Number(
                         value=150, label="CSP Instance Size Limit", precision=0
@@ -101,6 +101,12 @@ def build_benchmark_tab() -> None:
                     max_csp_rem_num = gr.Number(
                         value=50, label="CSP Max Removals", precision=0
                     )
+                    
+            include_csp_chk.change(
+                                fn=lambda x: gr.update(visible=x),
+                                inputs=[include_csp_chk],
+                                outputs=[csp_options_group],
+                            )
 
             bench_btn = gr.Button(
                 "▶  Run Benchmark", variant="primary", size="lg"

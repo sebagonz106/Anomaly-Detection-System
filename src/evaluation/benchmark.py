@@ -30,6 +30,7 @@ from evaluation.metrics import compute_metrics, EvalMetrics
 from rules.engine import RuleEngine
 from rules.loader import load_rules
 from solvers.csp_solver import CSPSolver
+from solvers.hybrid_solver import HybridSolver
 from solvers.sa_solver import SimulatedAnnealingSolver
 
 
@@ -43,7 +44,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 10,
         "gamma": 1,
         "cooling": 0.995,
-        "max_iter": 50000,
+        "max_iter": 25000,
         "seed": 42,
     },
     "SA-strict": {
@@ -51,7 +52,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 5,
         "gamma": 2,
         "cooling": 0.998,
-        "max_iter": 100000,
+        "max_iter": 50000,
         "seed": 42,
     },
     "SA-soft": {
@@ -59,7 +60,7 @@ SA_CONFIGS: Dict[str, dict] = {
         "beta": 50,
         "gamma": 1,
         "cooling": 0.990,
-        "max_iter": 50000,
+        "max_iter": 15000,
         "seed": 42,
     },
 }
@@ -86,9 +87,11 @@ def _infer_schema_from_measurements(measurements: List[Measurement]) -> Experime
 def run_benchmark(
     instances: List[dict],
     rules_per_type: Dict[str, List[dict]],
-    include_csp_for_small: bool = True,
-    small_threshold: int = 150,
-    max_csp_removals: int = 50
+    include_csp_for_small: bool = False,
+    small_threshold: int = 40,
+    max_csp_removals: int = 20,
+    use_hybrid_solver: bool = True,
+    hybrid_time_limit_csp: float = 25.0,
 ) -> Tuple[pd.DataFrame, Dict[str, Dict[str, List[float]]]]:
     """
     Run benchmark across all instances and solver configurations.
@@ -102,13 +105,17 @@ def run_benchmark(
     rules_per_type : dict[str, list[dict]]
         Mapping from experiment type (e.g., "ms1", "dda") to a list of rule
         dictionaries (JSON format) that will be loaded via `load_rules()`.
-    include_csp_for_small : bool, default=True
+    include_csp_for_small : bool, default=False
         Whether to run the exact CSP solver on instances with
         `len(measurements) <= small_threshold`.
-    small_threshold : int, default=100
+    small_threshold : int, default=30
         Maximum dataset size for which CSP is attempted.
-    max_csp_removals : int, default=50
-        Maximun allowed removals while running CSP
+    max_csp_removals : int, default=10
+        Maximum allowed removals while running CSP
+    use_hybrid_solver : bool, default=True
+        Whether to include the HybridSolver in the benchmark.
+    hybrid_time_limit_csp : float, default=25.0
+        Time limit in seconds for the CSP phase of the HybridSolver.
 
     Returns
     -------
@@ -124,7 +131,6 @@ def run_benchmark(
         exp_type = inst["experiment_type"]
         measurements = inst["measurements"]
         ground_truth = inst["ground_truth"]
-        n_total = len(measurements)
         n_total = len(measurements)
         anomaly_rate = inst["anomaly_rate"]
         instance_key = f"{exp_type}_ar{int(anomaly_rate*100)}"
@@ -215,5 +221,36 @@ def run_benchmark(
             except RuntimeError:
                 # CSP could not find a solution within max_removals - skip
                 pass
+
+        if use_hybrid_solver:
+            solver = HybridSolver(
+                sa_kwargs=SA_CONFIGS["SA-base"],
+                time_limit_csp=hybrid_time_limit_csp
+            )
+            t0 = time.perf_counter()
+            result = solver.solve(spec)
+            elapsed = time.perf_counter() - t0
+
+            metrics = compute_metrics(
+                anomalies_detected=result.anomalies,
+                ground_truth=ground_truth,
+                n_total=n_total,
+                elapsed_seconds=elapsed,
+                iterations=result.iterations,
+                feasible=engine.is_feasible(rules, result.clean_dataset),
+            )
+
+            records.append({
+                "exp_type": exp_type,
+                "anomaly_rate": inst["anomaly_rate"],
+                "solver": "Hybrid",
+                "precision": metrics.precision,
+                "recall": metrics.recall,
+                "f1": metrics.f1,
+                "min_removal_pct": metrics.min_removal_pct,
+                "elapsed_seconds": metrics.elapsed_seconds,
+                "iterations": metrics.iterations,
+                "feasible": metrics.feasible,
+            })
 
     return pd.DataFrame(records), cost_histories
