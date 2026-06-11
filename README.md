@@ -95,7 +95,37 @@ Anomaly-Detection-System/
 │   ├── test_llm.py               
 │   ├── test_models.py               
 │   ├── test_rules.py              
-│   └── test_solvers.py                 
+│   └── test_solvers.py
+│
+├── ui/                                   # gradio gui
+│   │
+│   ├── __init__.py                       # empty; marks ui as a package
+│   ├── app.py                            # entry point: builds and launches the app
+│   ├── backend_bridge.py                 # singleton backend + safe wrappers
+│   │
+│   ├── tabs/
+│   │   ├── __init__.py
+│   │   ├── detection_tab.py              # Tab 1 — run experiments, view results
+│   │   ├── config_tab.py                 # Tab 2 — edit and reload configuration
+│   │   ├── benchmark_tab.py              # Tab 3 — benchmark solvers, view plots
+│   │   ├── generation_tab.py             # Tab 4 — generate dataset, view results
+│   │   ├── inspection_tab.py             # Tab 5 — generate dataset, inspect violated rules
+│   │   └── results_viewer_tab.py         # Tab 6 — load previous experiment
+│   │
+│   ├── components/
+│   │   ├── __init__.py
+│   │   ├── results_panel.py              # reusable anomaly results layout
+│   │   ├── metrics_card.py               # P / R / F1 display helpers
+│   │   └── violations_table.py           # per-rule violations DataFrame layout
+│   │
+│   └── utils/
+│       ├── __init__.py
+│       ├── formatters.py                 # convert domain objects → display strings/dicts
+│       └── constants.py                  # palette, labels, shared choice lists
+│
+│
+├── docs/                        # Implementation plans and academic report
+│
 │
 └── results/                     # Output directory (git-ignored)
 ```
@@ -251,65 +281,281 @@ export ANTHROPIC_API_KEY=sk-ant-...
 
 ---
 
-## Usage
+## Backend Orchestrator
 
-### Analyze an experiment
+The `AnomalyDetectionBackend` class (`src/main.py`) is the single entry point for all system capabilities. It coordinates the LLM pipeline, rule engine, solvers, evaluation, and configuration management. All interactions—whether via CLI (`cli.py`), GUI (`ui/app.py`), or programmatic use—go through this backend.
 
-Prepare three files:
+Key responsibilities:
 
-- `data.csv` — the experimental dataset (any column names)
-- `description.txt` — a plain-text description of the experiment (technique, instrument, purpose)
-- `rules.txt` — quality rules written in natural language (e.g., *"m/z must be between 50 and 1100"*, *"charge state must not exceed 6"*)
+- **Experiment registry** – loads built‑in templates from `experiment_examples.json`.
+- **Data generation** – creates synthetic datasets via `MassSpecSimulator`.
+- **Data loading** – parses user‑supplied CSV files.
+- **Detection** – runs experiments in basic (no LLM) or full pipeline mode.
+- **Benchmarking** – evaluates solver configurations across experiment types and rates.
+- **Configuration** – reads, updates, and persists `config.yaml`.
+- **Result persistence** – saves detection results as JSON.
 
-Then run:
+The backend is designed to be free of user I/O, so it can be imported cleanly by CLI, GUI, or test scripts. All heavy objects (LLM agent, solver) are lazily initialised and automatically reset when configuration changes.
 
-```bash
-python cli.py \
-  --input       data.csv \
-  --description description.txt \
-  --rules       rules.txt \
-  --solver      sa
-```
+---
 
-Results are saved to `results/result.json`, including detected anomaly indices, per-rule violation counts, and LLM-generated explanations.
+## Command-Line Interface (CLI)
 
-To use the exact CSP solver instead:
+The system provides a unified command‑line interface (`cli.py`) with seven subcommands. Run `python cli.py <command> --help` for detailed per‑command options.
 
-```bash
-python cli.py --input data.csv --description description.txt --rules rules.txt --solver csp
-```
+### `detect` – Run anomaly detection
 
-### Generate synthetic test instances
+Two modes:
 
-```bash
-python -c "
-from simulation.generator import MassSpecSimulator
-sim = MassSpecSimulator()
-sim.save_instances(sim.generate_batch())
-"
-# Instances are written to simulation/instances/
-```
-
-### Run the full benchmark
-
-Compares three SA configurations and the CSP solver across all experiment types and anomaly rates (5%, 10%, 20%, 30%), producing evaluation tables and plots:
+- **Basic mode** – uses built‑in experiment templates (no LLM).  
+- **Pipeline mode** – uses the full LLM pipeline (context extraction + rule formalisation).
 
 ```bash
-python cli.py --benchmark
+# Basic mode: synthetic MS1 data, hybrid solver
+python cli.py detect --type ms1 --n 150 --rate 0.10 --solver hybrid
+
+# Basic mode: real CSV file
+python cli.py detect --type dda --input data.csv --delimiter ','
+
+# Pipeline mode: custom data + description + rules
+python cli.py detect --pipeline \
+    --input data.csv \
+    --desc description.txt \
+    --rules rules.txt \
+    --solver sa \
+    --explain
 ```
 
-Output files in `results/`:
+Key options:
 
-- `benchmark_results.csv` — raw metrics per solver and instance
-- `heatmap_f1.png` — F1 score heatmap: solver × anomaly rate
-- `time_boxplot.png` — execution time distribution per solver
-- `convergence_*.png` — SA energy convergence curves per experiment type
+| Option | Description |
+|--------|-------------|
+| `--type` | Experiment type (`ms1`, `dda`, `proteomics`, `isotope`). Required in basic mode. |
+| `--input` | CSV data file. When omitted, synthetic data is generated. |
+| `--pipeline` | Enable the LLM pipeline (requires `--desc` and `--rules`). |
+| `--desc` | File with experiment description (pipeline mode). |
+| `--rules` | File with natural‑language rules (pipeline mode). |
+| `--solver` | Solver to use: `sa`, `csp`, or `hybrid`. Default from config. |
+| `--explain` / `--no-explain` | Enable/disable LLM explanations. |
+| `--output` | Custom output JSON path. Auto‑named when omitted. |
+| `--no-save` | Do not save a result file. |
+| `--ground-truth` | JSON file with true anomaly indices for evaluation. |
+| `--n`, `--rate`, `--seed` | Synthetic generation parameters. |
+| `--global-anomalies` | Inject global/group‑scope anomalies. |
 
-### Run tests
+---
+
+### `generate` – Create synthetic benchmark datasets
+
+Generates annotated JSON files (measurements + ground truth). Two modes: single (one rate) or batch (cross‑product of types × rates).
 
 ```bash
-python -m pytest tests/ -v
+# Single mode: one experiment type, one rate
+python cli.py generate --types ms1 --rate 0.10 --n 200
+
+# Batch mode: sweep types and rates
+python cli.py generate --batch --types ms1 dda --rates 0.05 0.10 0.20
+
+# Output to custom directory
+python cli.py generate --batch --output custom_instances/
 ```
+
+Options:
+
+| Option | Description |
+|--------|-------------|
+| `--types` | Space‑separated list of experiment types. |
+| `--rates` | Space‑separated list of anomaly rates (batch mode). |
+| `--batch` | Generate cross‑product of types and rates. |
+| `--n` | Dataset size (type‑specific default if omitted). |
+| `--rate` | Anomaly rate (single mode). |
+| `--seed` | Random seed. |
+| `--global-anomalies` | Include global/group anomalies. |
+| `--output` | Output directory (default: `results/instances/`). |
+
+---
+
+### `benchmark` – Evaluate solvers across configurations
+
+Runs a benchmark comparing SA‑base, SA‑strict, SA‑soft, and optionally CSP. Produces a CSV summary and visualisation plots (F1 heatmap, time boxplot, convergence curves).
+
+```bash
+# Default: all experiment types, all anomaly rates
+python cli.py benchmark
+
+# Custom types and rates
+python cli.py benchmark --types ms1 dda --rates 0.10 0.20
+
+# Disable CSP
+python cli.py benchmark --no-csp
+
+# Change CSP size threshold and removal limit
+python cli.py benchmark --threshold 200 --max-csp 60
+```
+
+Options:
+
+| Option | Description |
+|--------|-------------|
+| `--types` | Experiment types to benchmark. |
+| `--rates` | Anomaly rates to sweep. |
+| `--global-anomalies` | Include global/group anomalies. |
+| `--no-csp` | Skip the CSP solver. |
+| `--threshold` | Max dataset size for CSP (default 150). |
+| `--max-csp` | Max removals explored by CSP (default 50). |
+| `--output` | Output directory (default `results/`). |
+| `--no-plots` | Skip generating plots. |
+| `--no-csv` | Skip writing `benchmark_results.csv`. |
+
+---
+
+### `template` – Browse built‑in experiment templates
+
+List all available templates or show details of one.
+
+```bash
+# List all templates
+python cli.py template list
+
+# Show the MS1 template with formal rule definitions
+python cli.py template show ms1 --rules --schema
+
+# Show full context JSON
+python cli.py template show proteomics --full
+```
+
+Options for `show`:
+
+| Option | Description |
+|--------|-------------|
+| `--rules` | Display formal rule JSON. |
+| `--schema` | Display inferred schema. |
+| `--full` | Display complete context JSON. |
+
+---
+
+### `config` – Manage configuration
+
+View, update, or reload `config.yaml` at runtime.
+
+```bash
+# View current configuration
+python cli.py config view
+
+# Update a single value (dotted key notation)
+python cli.py config update solver.default=hybrid
+
+# Update multiple values (numbers/booleans are parsed)
+python cli.py config update llm.params.temperature=0.2 benchmark.n_instances=20
+
+# Apply changes but do not write to disk
+python cli.py config update solver.default=sa --no-save
+
+# Reload configuration from disk (discard in‑memory changes)
+python cli.py config reload
+```
+
+---
+
+### `inspect` – Check rule violations without solving
+
+Evaluate the built‑in rules on a dataset and report violations. Useful for data quality checks before running detection.
+
+```bash
+# Inspect a CSV file
+python cli.py inspect --type ms1 --input data.csv
+
+# Generate synthetic data and inspect
+python cli.py inspect --type dda --n 200 --rate 0.15
+
+# Show only summary (no individual indices)
+python cli.py inspect --type proteomics --input data.csv --summary
+```
+
+Options:
+
+| Option | Description |
+|--------|-------------|
+| `--type` | Experiment type (required). |
+| `--input` | CSV file (synthetic if omitted). |
+| `--delimiter` | CSV separator. |
+| `--n`, `--rate`, `--seed` | Synthetic generation parameters. |
+| `--summary` | Show only violation counts (no indices). |
+
+---
+
+### `evaluate` – Compute metrics on a saved result
+
+Load a saved `result.json` and compare its detected anomalies against ground truth to compute precision, recall, F1, and removal percentage.
+
+```bash
+# Ground truth embedded in the result file
+python cli.py evaluate --result results/result_20260101_120000.json
+
+# External ground truth JSON
+python cli.py evaluate --result result.json --truth truth.json
+
+# Ground truth provided inline
+python cli.py evaluate --result result.json --truth-list 3 17 42
+```
+
+Options:
+
+| Option | Description |
+|--------|-------------|
+| `--result` | Path to the saved result JSON (required). |
+| `--truth` | JSON file with ground‑truth indices. |
+| `--truth-list` | Space‑separated list of ground‑truth indices. |
+
+---
+
+### Global options
+
+All commands accept:
+
+| Option | Description |
+|--------|-------------|
+| `--config` | Path to a custom `config.yaml`. |
+| `--verbose`, `-v` | Enable debug logging. |
+
+---
+
+## Graphical User Interface (GUI)
+
+The system includes a Gradio-based graphical interface that provides the same capabilities as the CLI in an interactive, visual environment. The GUI is a separate module (`ui/`) that imports and calls the same `AnomalyDetectionBackend` orchestrator used by the CLI. It is designed for:
+
+- **Exploratory analysis** — quickly generate synthetic data, inspect rule violations, and tune parameters.
+- **Benchmark visualisation** — view F1 heatmaps, time boxplots, and SA convergence curves without writing code.
+- **Configuration management** — edit and reload `config.yaml` at runtime with instant feedback.
+- **Result inspection** — load previously saved JSON results and explore anomaly details, violations, and LLM explanations.
+
+### Launching the GUI
+
+```bash
+# From the project root
+python ui/app.py
+
+# With a public share link (for remote access)
+python ui/app.py --share
+
+# On a custom port
+python ui/app.py --port 8080
+```
+
+The backend singleton is initialised automatically when the GUI starts. All tabs share the same backend instance, so configuration changes made in the Config tab are reflected immediately in the Detection and Benchmark tabs.
+
+### Tab guide
+
+| Tab | Purpose | Key backend methods used |
+|-----|---------|--------------------------|
+| **Detection** | Run anomaly detection in two modes: **built-in** (using pre‑defined templates, no LLM) or **custom** (upload CSV + description + rules, full LLM pipeline). Results are displayed in a unified right panel with metrics, anomaly tables, rule violations, LLM explanations, and a download button. | `run_basic_experiment`, `run_full_pipeline`, `save_results` |
+| **Configuration** | Edit the live configuration (LLM provider, solver hyperparameters, generator defaults). Save persists to `config.yaml`; reload discards in‑memory changes. | `update_config`, `reload_config` |
+| **Benchmark** | Run the multi‑solver benchmark across experiment types and anomaly rates. Displays summary table, F1 heatmap, time boxplot, convergence curves, and allows CSV download. | `run_benchmark`, `list_sa_benchmark_configs` |
+| **Generation** | Generate synthetic datasets for any experiment type, preview the first 50 rows (with anomaly flags), and export as CSV or JSON (including ground truth). | `generate_experiment_data` |
+| **Inspection** | Upload a CSV or generate synthetic data, then inspect which measurements violate which rules – **without** running the solver. Shows per‑rule violation counts and a preview of flagged measurements. | `load_user_data`, `get_experiment_template`, `get_violations_summary` |
+| **Results Viewer** | Load a previously saved result JSON (from CLI or GUI) and display its content using the same results panel (metrics, anomaly table, violations, explanations). | None (reads JSON directly) |
+
+All tabs use the safe wrappers from `ui/backend_bridge.py`, which catch and display errors as styled status messages – no Python tracebacks appear in the browser.
 
 ---
 
@@ -362,6 +608,7 @@ seaborn>=0.13
 requests>=2.31
 anthropic>=0.25
 pyyaml>=6.0
+gradio>=4.26.0
 ```
 
 ---
