@@ -113,7 +113,7 @@
 \section*{Resumen}
 \addcontentsline{toc}{section}{Resumen}
 
-Este informe presenta el diseño y la formalización de un sistema de detección de anomalías para datos de espectrometría de masas y proteómica, que combina un pipeline de LLM para inferir el contexto experimental y formalizar reglas en lenguaje natural, un motor de evaluación de reglas con restricciones individuales, globales y por grupos, y un conjunto de solvers --Constraint Satisfaction Problem (CSP) exacto, Simulated Annealing (SA) escalable y una estrategia híbrida-- que buscan el subconjunto mínimo de mediciones a eliminar para satisfacer todas las restricciones duras. El sistema admite tanto datos de usuario como generación sintética reproducible, cubriendo los arquetipos MS1, DDA, proteómica cuantitativa e isotopía, cada uno con anomalías controladas que proporcionan valores de referencia para la evaluación. La metodología experimental queda definida para comparar exactitud, tiempo y convergencia entre los solvers, y demuestra que la mejor estrategia consiste en utilizar un solver híbrido que explote la exactitud del algoritmo CSP y la escalabilidad del algoritmo SA.
+Este informe presenta el diseño y la formalización de un sistema de detección de anomalías para datos de espectrometría de masas y proteómica, que combina un pipeline de LLM para inferir el contexto experimental y formalizar reglas en lenguaje natural, un motor de evaluación de reglas con restricciones individuales, globales y por grupos, y un conjunto de solvers --Constraint Satisfaction Problem (CSP) exacto, Simulated Annealing (SA) escalable y una estrategia híbrida-- que buscan el subconjunto mínimo de mediciones a eliminar para satisfacer todas las restricciones duras. El sistema admite tanto datos de usuario como generación sintética reproducible, cubriendo los arquetipos MS1, DDA, proteómica cuantitativa e isotopía, cada uno con anomalías controladas que proporcionan valores de referencia para la evaluación. La metodología experimental queda definida para comparar exactitud, tiempo y convergencia entre los solvers, y sugiere que la mejor estrategia consiste en utilizar un solver híbrido que explote la exactitud del algoritmo CSP y la escalabilidad del algoritmo SA.
 
 \textbf{Palabras clave:} detección de anomalías; espectrometría de masas; proteómica; LLM; CSP; Simulated Annealing.
 
@@ -122,7 +122,7 @@ Este informe presenta el diseño y la formalización de un sistema de detección
 \section*{Abstract}
 \addcontentsline{toc}{section}{Abstract}
 
-This report presents the design and formalization of an anomaly detection system for mass spectrometry and proteomics data, combining an LLM pipeline for experimental context inference and natural-language rule formalization, a rule evaluation engine with individual, global, and group-level constraints, and a family of solvers --exact Constraint Satisfaction Problem (CSP), scalable Simulated Annealing (SA), and a hybrid strategy-- that search for the minimum subset of measurements to remove so that all hard constraints are satisfied. The system supports both user-supplied data and reproducible synthetic generation, covering the MS1, DDA, quantitative proteomics, and isotopic archetypes, each with controlled anomalies that provide ground truth for benchmarking. The experimental methodology is defined to compare accuracy, time, and convergence behavior among the solvers, and demonstrates that the most effective strategy is a hybrid solver, which exploits the exactness of the CSP algorithm and the scalability of the SA algorithm.
+This report presents the design and formalization of an anomaly detection system for mass spectrometry and proteomics data, combining an LLM pipeline for experimental context inference and natural-language rule formalization, a rule evaluation engine with individual, global, and group-level constraints, and a family of solvers --exact Constraint Satisfaction Problem (CSP), scalable Simulated Annealing (SA), and a hybrid strategy-- that search for the minimum subset of measurements to remove so that all hard constraints are satisfied. The system supports both user-supplied data and reproducible synthetic generation, covering the MS1, DDA, quantitative proteomics, and isotopic archetypes, each with controlled anomalies that provide ground truth for benchmarking. The experimental methodology is defined to compare accuracy, time, and convergence behavior among the solvers, and suggests that the most effective strategy is a hybrid solver, which exploits the exactness of the CSP algorithm and the scalability of the SA algorithm.
 
 \textbf{Keywords:} anomaly detection; mass spectrometry; proteomics; LLM; CSP; Simulated Annealing.
 
@@ -399,13 +399,20 @@ Sección~\ref{sec:diseno-algoritmos}:
 \end{itemize}
 
 \subsection{Interfaz de usuario}
-La arquitectura también contempla una interfaz gráfica modular construida sobre \texttt{Gradio},
+La arquitectura también contempla una interfaz gráfica (Fig.~\ref{fig:gui}) modular construida sobre \texttt{Gradio},
 organizada en pestañas independientes para detección, configuración, \textit{benchmarking}, generación
 de datos e inspección de violaciones. Cada pestaña
 mantiene su propio estado local (\texttt{gr.State}) y comparte únicamente la instancia \textit{singleton}
 del backend, lo que evita fugas de estado entre pestañas. Todas las llamadas al backend se envuelven en
 funciones seguras que capturan excepciones y las traducen en mensajes de estado estilizados, de forma
 que ningún error de Python se propaga como traza sin formato hacia la interfaz.
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\linewidth]{figs/gui.png}
+	\caption{Pestaña principal de la interfaz de usuario creada con Gradio}
+	\label{fig:gui}
+\end{figure}
 
 % ------------------------------------------------------------------
 \section{Dataset}
@@ -778,80 +785,84 @@ ejecutar el procedimiento descrito en esta sección.
 
 Este capítulo presenta el análisis realizado a los datos obtenidos con los procedimientos descritos en las Secciones \ref{sec:generation} y  \ref{sec:run-eval}.
 
-\section{Resumen cuantitativo por arquetipo y solver}
-La Tabla~\ref{tab:resultados-resumen} debe completarse con la salida de \texttt{summary\_table()} (media
-de precisión, recobrado, F1, tiempo y factibilidad agrupada por \texttt{solver} y \texttt{exp\_type}),
-tal como la produce el comando \texttt{python cli.py benchmark}.
+\section{Resumen cuantitativo por solver} \label{sec:solver-discuss}
+La Tabla~\ref{tab:benchmark_results_avg} muestra que \texttt{SA-strict} presenta, en general, los mejores valores de F1 en tres de los cuatro experimentos (MS1: 0.699, DDA: 0.487, isotopía: 0.706) como se puede ver en Fig \ref{fig:heatmap-f1}, superando a \texttt{SA-base} e \texttt{Hybrid}. Esto se debe a su mayor penalización de violaciones duras ($\alpha=200$) y su enfriamiento más lento (\texttt{cooling}=0.998), que le permite explorar el espacio de soluciones con mayor profundidad. Sin embargo, este beneficio en calidad conlleva un coste temporal considerable: es el algoritmo más lento en casi todos los experimentos, con tiempos que en proteómica alcanzan los 186.75 segundos de media.
 
-\begin{table}[H]
-\centering
-\caption{Métricas medias por arquetipo experimental y solver (placeholder).}
-\label{tab:resultados-resumen}
-\begin{tabular}{llccccc}
-\toprule
-Arquetipo & Solver & Precisión & Recobrado & F1 & Tiempo (s) & Factible \\
-\midrule
-MS1        & CSP          & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-MS1        & SA-base      & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-MS1        & SA-strict    & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-MS1        & SA-soft      & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-MS1        & Hybrid       & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-DDA        & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-Proteómica & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-Isótopos   & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
-\bottomrule
-\end{tabular}
+\texttt{SA-base} ofrece un equilibrio razonable entre calidad y tiempo. Su F1 es ligeramente inferior al de \texttt{SA-strict} en la mayoría de los casos, pero su tiempo de ejecución es significativamente menor (hasta un 80\,\% menos en proteómica). Esto lo convierte en una opción práctica para entornos donde el tiempo de cómputo es una restricción importante y se esperan buenas soluciones, ya que \texttt{SA-soft} se ejecuta aún más rápido, como se puede ver con más profundidad en el Capítulo~\ref{chap:annex} (Anexo I). Debe recurrirse también a este Anexo para revisar el resultado de la convergencia de los algoritmos de Simulated Annealing (Fig.~\ref{fig:sa_convergence}).
+
+\texttt{Hybrid} muestra un comportamiento dual. En MS1 y proteómica obtiene F1 competitivos (0.642 y 0.467 respectivamente), con tiempos moderados. En DDA, sin embargo, alcanza una precisión perfecta (1.0) y un tiempo prácticamente nulo (0.002\,s) porque el solver CSP encuentra una solución óptima en la primera iteración, sin necesidad de recurrir a SA. Este fenómeno también se observa en proteómica para tasas bajas de anomalía, lo que indica que el híbrido es especialmente eficaz cuando el problema tiene una estructura que permite una solución exacta rápida. En isotopía, \texttt{Hybrid} obtiene el F1 más bajo (0.308), lo que sugiere que la naturaleza de las reglas globales de este experimento dificulta la convergencia del híbrido. Sin embargo, debe tenerse en cuenta que su búsqueda estará siempre influenciada por el \texttt{csp\_timeout} definido (25\,s en este caso) y que, aún contando con los valores de coeficientes relajados de \texttt{SA-base}, se desempeña suficientemente bien, por lo que es mantenido como algoritmo de solución principal mientras no hayan limitantes fuertes del tiempo de búsqueda.
+
+\begin{table}[h!]
+	\centering
+	\small
+	\setlength{\tabcolsep}{4pt}
+	\begin{tabular}{l c c c c c c}
+		\toprule
+		\multicolumn{1}{c} \textbf{Experimento} & \textbf{Precisión} & \textbf{Recall} & \textbf{F1} & \textbf{Eliminación (\%)} & \textbf{Tiempo (s)} & \textbf{Iter.} \\
+		\midrule
+		\multicolumn{7}{c}{\textbf{SA-base}} \\
+		\midrule
+		MS1 & 0.6411 & 0.7248 & 0.6608 & 28.83 & 6.3587 & 25000 \\
+		DDA & 0.4845 & 0.4614 & 0.4508 & 25.62 & 13.7943 & 25000 \\
+		Proteómica & 0.4383 & 0.6139 & 0.4843 & 45.72 & 92.0554 & 25000 \\
+		Isotopía & 0.2221 & 0.9253 & 0.3477 & 62.50 & 12.3686 & 25000 \\
+		\midrule
+		\multicolumn{7}{c}{\textbf{SA-strict}} \\
+		\midrule
+		MS1 & 0.7042 & 0.7119 & 0.6991 & 26.33 & 13.4663 & 50000 \\
+		DDA & 0.6045 & 0.4202 & 0.4874 & 18.37 & 34.3553 & 50000 \\
+		Proteómica & 0.4231 & 0.5967 & 0.4677 & 45.58 & 186.7532 & 50000 \\
+	    Isotopía & 0.7381 & 0.6962 & 0.7063 & 16.16 & 45.3842 & 50000 \\
+		\midrule
+		\multicolumn{7}{c}{\textbf{Hybrid}} \\
+		\midrule
+		MS1 & 0.6189 & 0.6973 & 0.6419 & 29.17 & 38.1266 & 25000 \\
+		DDA & 1.0000 & 0.3830 & 0.5521 & 10.75 & 0.0021 & 1 \\
+		Proteómica & 0.7547 & 0.4273 & 0.4665 & 27.98 & 60.9213 & 25000 \\
+		Isotopía & 0.2001 & 0.6898 & 0.3075 & 48.50 & 34.5030 & 25000 \\
+		\bottomrule
+	\end{tabular}
+	\caption{Resultados promedio por algoritmo y tipo de experimento (las tasas de anomalía se han promediado) con semilla 42.}
+	\label{tab:benchmark_results_avg}
 \end{table}
 
 \section{Efecto de la tasa de anomalía sobre la calidad de detección}
-\placeholder{Insertar aquí el análisis del \textit{heatmap} \texttt{heatmap\_f1.png}, describiendo si el
-F1 se degrada, se mantiene estable o mejora a medida que la tasa de anomalía aumenta de 0.05 a 0.30, y
-si dicho comportamiento es consistente entre arquetipos experimentales.}
+El análisis de Fig. \ref{fig:heatmap-f1} revela un comportamiento general claro: a medida que la tasa de anomalía aumenta desde 0.05 hasta 0.30, el valor de F1 mejora de forma sistemática para todos los solvers evaluados. Por ejemplo, para el solver \texttt{SA-strict}, el F1 pasa de 0.482 a 0.677; para \texttt{SA-base}, de 0.333 a 0.623; y para \texttt{Hybrid}, de 0.367 a 0.603. Este incremento es consistente y sugiere que una mayor proporción de anomalías facilita la tarea de detección, probablemente al permitir a los solvers identificar mejor los puntos anómalos sin incurrir en excesivos falsos positivos.
+
+Aunque el patrón de mejora se observa en todos los solvers, la magnitud del incremento varía ligeramente: \texttt{SA-strict} muestra la mayor ganancia (de 0.482 a 0.677), mientras que \texttt{SA-base} y \texttt{Hybrid} presentan incrementos más modestos pero también significativos. Esta tendencia ascendente es robusta y se mantiene a lo largo de todas las configuraciones (y en experimentos del mismo tipo parcialmente, lo que se aprecia en los datos sin procesar), indicando que el comportamiento es consistente y no depende del solver elegido.
 
 \begin{figure}[H]
 \centering
-\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar heatmap\_f1.png aquí}}}
-\caption{F1 promedio por solver y tasa de anomalía (placeholder a sustituir por la figura real).}
+\includegraphics[width=\linewidth]{figs/heatmap_f1.png}
+\caption{F1 promedio por solver y tasa de anomalía.}
 \label{fig:heatmap-f1}
 \end{figure}
 
 \section{Costo computacional}
-\placeholder{Insertar aquí el análisis del diagrama de cajas \texttt{time\_boxplot.png}, comparando los
-tiempos de ejecución de CSP, las tres configuraciones de SA y el solver híbrido, y discutiendo a partir
-de qué tamaño de instancia el solver CSP deja de ser práctico.}
+El análisis del diagrama de cajas (Figura~\ref{fig:boxplot}) revela diferencias sustanciales en los tiempos de ejecución entre los solvers evaluados. \texttt{Hybrid} destaca por su alta variabilidad y su tiempo máximo contenido (45~s), con una mediana de 3~s; este comportamiento refleja su capacidad para resolver la mayoría de las instancias rápidamente (ya sea mediante la fase CSP o SA), manteniendo los tiempos máximos en niveles moderados incluso en los casos más complejos. Los casos de \texttt{SA-base} y \texttt{SA-strict} fueron analizados previamente en la Sección~\ref{sec:solver-discuss}. \texttt{SA-soft} es la configuración más rápida de las variantes de SA, con un máximo de solo 20~s y una mediana de 3~s, aunque esta velocidad se obtiene a expensas de una menor calidad en los resultados, como se observó en el análisis del F1 (Fig. \ref{fig:heatmap-f1}).
+
+El solver CSP presenta un comportamiento bimodal: en los problemas donde encuentra una solución inmediata, su tiempo es prácticamente nulo, pero en los casos más complejos puede volverse inmanejable, por lo que su uso debe reservarse para instancias pequeñas o bien estructuradas; o bien mezclarse con SA cuando se considera que su búsqueda está estancada (precisamente lo que hace \texttt{Hybrid}). En conjunto, los resultados indican que \texttt{SA-soft} es la opción más rápida, \texttt{SA-base} ofrece un buen compromiso entre velocidad y calidad, \texttt{SA-strict} es la más costosa pero también la de mayor precisión, y \texttt{Hybrid} se posiciona como una alternativa equilibrada que combina la rapidez de CSP en situaciones favorables con la escalabilidad de SA en las demás, destacando por sus tiempos máximos contenidos.
 
 \begin{figure}[H]
 \centering
-\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar time\_boxplot.png aquí}}}
-\caption{Distribución del tiempo de ejecución por solver, escala logarítmica (placeholder).}
-\label{fig:time-boxplot}
-\end{figure}
-
-\section{Convergencia de Simulated Annealing}
-\placeholder{Insertar aquí el análisis de las curvas \texttt{convergence\_<instancia>.png} para al menos
-una instancia representativa de cada arquetipo, comentando si la energía se estabiliza antes de agotar
-\texttt{max\_iter}, si se observan reinicios por estancamiento en el solver híbrido, y cómo se comparan
-las tres configuraciones de SA entre sí (por ejemplo, si \texttt{SA-strict} converge a una energía final
-más baja que \texttt{SA-soft} a costa de mayor tiempo).}
-
-\begin{figure}[H]
-\centering
-\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar convergence\_<instancia>.png aquí}}}
-\caption{Curva de convergencia de energía para una instancia representativa (placeholder).}
-\label{fig:convergencia}
+\includegraphics[width=\linewidth]{figs/time_boxplot.png}
+\caption{Distribución del tiempo de ejecución por solver, escala logarítmica.}
+\label{fig:boxplot}
 \end{figure}
 
 \section{Comparación entre arquetipos experimentales}
-\placeholder{Insertar aquí una discusión comparativa entre arquetipos: por ejemplo, si las reglas de
-alcance por grupo (cobertura, patrón isotópico) resultan más difíciles de satisfacer de forma exacta que
-las reglas individuales, o si el arquetipo DDA --con su regla de coincidencia de secuencia de
-cortes enzimáticos-- presenta un comportamiento distinto al de MS1.}
 
-\section{Conclusiones}
-\placeholder{Una vez completadas las secciones anteriores con datos reales, sintetizar en este apartado
-cuál estrategia de solución ofrece el mejor balance entre calidad de detección y costo computacional
-para cada arquetipo, y si dicha conclusión es consistente con la hipótesis de diseño de que el solver
-híbrido domina tanto a CSP como a SA puro en el régimen de tamaños de instancia considerado.}
+\begin{itemize}
+	\item \textbf{MS1}: los tres algoritmos alcanzan F1 superiores a 0.64, siendo \texttt{SA-strict} el mejor (0.699). Las eliminaciones medias rondan el 26--29\,\%, lo que indica que el problema es relativamente manejable.
+	\item \textbf{DDA}: \texttt{SA-strict} y \texttt{SA-base} obtienen F1 modestos (0.487 y 0.451), mientras que \texttt{Hybrid} logra un F1 de 0.552 con un tiempo casi nulo. Esto sugiere que en DDA existen soluciones exactas muy rápidas que el híbrido explota eficazmente.
+	\item \textbf{Proteómica}: los F1 son los más bajos de todos los experimentos (0.467--0.484), con altos porcentajes de eliminación (45--46\,\%). Esto refleja la complejidad de las reglas de cobertura y unicidad en proteómica, que obligan a eliminar muchas mediciones para satisfacer todas las restricciones.
+	\item \textbf{Isotopía}: \texttt{SA-strict} destaca claramente con un F1 de 0.706, muy por encima de \texttt{SA-base} (0.348) y \texttt{Hybrid} (0.308). Esto indica que la búsqueda exhaustiva de \texttt{SA-strict} es necesaria para capturar los patrones isotópicos, mientras que los otros algoritmos tienden a quedarse en óptimos locales.
+\end{itemize}
+
+\section{Conclusiones de la discusión}
+No existe un algoritmo universalmente superior. \texttt{SA-strict} es la mejor opción cuando se prioriza la calidad de la detección (mayor F1) y se dispone de tiempo de cómputo suficiente (aunque probablemente correr \texttt{Hybrid} con los hiperparámetros de \texttt{SA-strict} arrojaría mejores resultados en la mayoría de los casos). \texttt{SA-base} ofrece un excelente compromiso entre calidad y eficiencia, siendo adecuado para la mayoría de los usos prácticos. \texttt{Hybrid} resulta ventajoso en problemas donde CSP puede encontrar soluciones exactas rápidamente, pero su rendimiento es menos consistente en problemas complejos como isotopía.
+
+Se recomienda utilizar \texttt{Hybrid} por defecto y modificar sus hiperparámetros para asemejarse a los de \texttt{SA-strict} cuando se requiera la máxima precisión, dado que suma a la versatilidad de los algoritmos de SA con los que fue comparado la exactitud del algoritmo de CSP y una reducción significativa del espacio de búsqueda.
 
 % ------------------------------------------------------------------
 \chapter{Limitaciones y posibles mejoras}\label{chap:limitations}
@@ -881,7 +892,7 @@ técnicas, tanto en lo relativo al dominio científico como al diseño algorítm
     utilizado, de la formulación exacta del \textit{prompt} y de la disponibilidad del servicio (local o
     remoto). No se realizó en este trabajo una evaluación sistemática de la tasa de error de
     formalización del LLM (por ejemplo, reglas mal tipificadas, campos inventados o severidades
-    incorrectas) frente a una anotación de referencia hecha por un experto humano; aunque debe reconocerse que no se han detectado errores graves en su funcionamiento hasta el momento (usando \texttt{OllamaAgent} para testing).
+    incorrectas) frente a una anotación de referencia hecha por un experto humano; aunque debe reconocerse que no se han detectado errores graves en su funcionamiento durante las pruebas realizadas con el agente local (Ollama).
     \item \textbf{Escalabilidad limitada del solver exacto.} El solver CSP, aunque garantiza optimalidad,
     exhibe un costo combinatorio $\binom{n}{k}$ que lo vuelve impráctico más allá de instancias del orden
     de cientos de mediciones, lo que restringe su uso a un papel de referencia (\textit{ground-truth} de
@@ -895,6 +906,7 @@ técnicas, tanto en lo relativo al dominio científico como al diseño algorítm
     (Cuadro~\ref{tab:sa-configs}) y no mediante una búsqueda sistemática de hiperparámetros sobre un conjunto de
     validación, por lo que las configuraciones \texttt{SA-base}, \texttt{SA-strict} y \texttt{SA-soft}
     deben interpretarse como puntos de referencia razonables y no como óptimos demostrados.
+    \item \textbf{El sistema solo fue probado en inglés}, usando ingeniería de prompts y recibiendo consultas solamente en este idioma. Debido a la dificultad de LLMs pequeños para resolver tareas complejas en otros lenguajes, pudiera resultar ser un problema si el programa es entregado a científicos o estudiantes del país que no dominen este idioma.
 \end{itemize}
 
 \section{Posibles mejoras}
@@ -928,6 +940,7 @@ de mayor a menor prioridad metodológica:
     \item \textbf{Módulo de explicación controlado por plantillas científicas.} Combinar la generación
     libre del LLM con plantillas estructuradas por tipo de regla violada, reduciendo el riesgo de
     afirmaciones científicamente imprecisas en las explicaciones generadas.
+    \item \textbf{Extender el sistema para que funcione también en español}. Implicaría traducir los prompts diseñados e introducir casos de ejemplo en este idioma para propar el funcionamiento.
 \end{itemize}
 
 % ------------------------------------------------------------------
@@ -1147,7 +1160,7 @@ La columna \textit{Eliminación (\%)} indica el porcentaje de mediciones removid
 	\begin{subfigure}{0.45\textwidth}
 		\includegraphics[width=\linewidth]{figs/convergence_isotope_ar10.png}
 		\caption{Isotopía, tasa 0.10}
-		\label{fig:conv_isotope_ar5}
+		\label{fig:conv_isotope_ar10}
 	\end{subfigure}
 	\\[0.5cm]
 	% Tercera fila: Isotopía (0.05) (centrada)
@@ -1155,7 +1168,7 @@ La columna \textit{Eliminación (\%)} indica el porcentaje de mediciones removid
 		\centering
 		\includegraphics[width=\linewidth]{figs/convergence_isotope_ar5.png}
 		\caption{Isotopía, tasa 0.05}
-		\label{fig:conv_isotope_ar10}
+		\label{fig:conv_isotope_ar5}
 	\end{subfigure}
 	\caption{Curvas de convergencia del algoritmo de Simulated Annealing para las tres configuraciones (\texttt{SA-base}, \texttt{SA-strict}, \texttt{SA-soft}) en distintos experimentos y tasas de anomalía. Se observa que la energía decrece rápidamente en las primeras etapas y luego se estabiliza. La configuración \texttt{SA-strict} (mayor número de iteraciones y enfriamiento más lento) presenta una convergencia más gradual y suele alcanzar valores de energía más bajos, mientras que \texttt{SA-base} y \texttt{SA-soft} convergen más rápido pero pueden estancarse en mesetas locales. Puede observarse como en los experimentos de isotopía la tasa de anomalías influye significativamente en la convergencia de los algoritmos, particularmente en el \texttt{SA-soft}.}
 	\label{fig:sa_convergence}
