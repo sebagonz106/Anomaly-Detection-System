@@ -1,0 +1,431 @@
+
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noquoting]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}   % Para ajustar el espaciado de los capítulos
+
+\geometry{margin=2.5cm}
+\setstretch{1.15}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+% Comandos auxiliares
+\newcommand{\placeholder}[1]{\texttt{[ #1 ]}}
+\newcommand{\field}[2]{\textbf{#1} & #2 \\}
+\newcommand{\blankline}{\vspace{0.4em}}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black,
+    citecolor=blue!60!black,
+    pdftitle={Informe técnico académico - Proyecto de IA y SImulación},
+    pdfauthor={Sebastian González Alfonso},
+}
+
+
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textsc{Informe técnico académico}}
+\fancyhead[R]{\thepage}
+\fancyfoot[C]{}
+
+
+% Reducimos el espacio vertical de los capítulos (para que el Resumen y Abstract queden en la misma página)
+\titlespacing*{\chapter}{0pt}{-10pt}{20pt}
+
+\begin{document}
+
+% ------------------------------------------------------------------
+% Portada
+% ------------------------------------------------------------------
+\pagenumbering{gobble}
+\begin{titlepage}
+	\centering
+	% Logos (UH y MATCOM) lado a lado
+	\begin{minipage}{0.22\textwidth}
+		\centering
+		\includegraphics[width=\textwidth]{figs/uh.png}
+	\end{minipage}
+	\hfill
+	\begin{minipage}{0.22\textwidth}
+		\centering
+		\includegraphics[width=\textwidth]{figs/matcom.png}
+	\end{minipage}
+	\\[2.0cm]
+	
+	% Línea decorativa superior
+	\rule{0.7\textwidth}{0.5pt}\\[2.0cm]
+	
+	% Título principal
+	{\Huge \textbf{Informe técnico académico}\par}
+	\vspace{0.4cm}
+	{\Large \textsc{Sistema de detección de anomalías en datos de espectrometría de masas y proteómica}\par}
+	
+	\vspace{2.0cm}
+	\rule{0.5\textwidth}{0.4pt}\\[2.0cm]
+	
+	% Datos personales (sin tablas, con formato jerárquico)
+	{\large
+		\textbf{Sebastian González Alfonso} \\[0.4em]
+	    Ciencia de la Computación \\[0.2em]
+		Inteligencia Artificial / Simulación \\[0.2em]
+		Facultad de Matemática y Computación \\[0.2em] 
+		Universidad de La Habana \\[0.2em]
+		\today
+		\par}
+	
+	\vfill
+	
+	% Descripción del proyecto (pie de página)
+	{\small
+		Sistema de detección de anomalías para datos experimentales en problemas comunes de química analítica con soporte para generación sintética, formalización de reglas, resolución por CSP y Simulated Annealing, y explicación e iterpretación asistida por LLM.
+		\par}
+\end{titlepage}
+\clearpage
+\pagenumbering{roman}
+
+% ------------------------------------------------------------------
+% Resumen / Abstract (en un solo párrafo cada uno)
+% ------------------------------------------------------------------
+\clearpage
+\pagenumbering{roman}
+
+\section*{Resumen}
+\addcontentsline{toc}{section}{Resumen}
+
+Este informe presenta el diseño y la formalización de un sistema de detección de anomalías para datos de espectrometría de masas y proteómica, que combina un pipeline de LLM para inferir el contexto experimental y formalizar reglas en lenguaje natural, un motor de evaluación de reglas con restricciones individuales, globales y por grupos, y un conjunto de solvers --Constraint Satisfaction Problem (CSP) exacto, Simulated Annealing (SA) escalable y una estrategia híbrida-- que buscan el subconjunto mínimo de mediciones a eliminar para satisfacer todas las restricciones duras. El sistema admite tanto datos de usuario como generación sintética reproducible, cubriendo los arquetipos MS1, DDA, proteómica cuantitativa e isotopía, cada uno con anomalías controladas que proporcionan valores de referencia para la evaluación. La metodología experimental queda definida para comparar exactitud, tiempo y convergencia entre los solvers, y demuestra que la mejor estrategia consiste en utilizar un solver híbrido que explote la exactitud del algoritmo CSP y la escalabilidad del algoritmo SA.
+
+\textbf{Palabras clave:} detección de anomalías; espectrometría de masas; proteómica; LLM; CSP; Simulated Annealing.
+
+\vspace{0.4cm}
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+This report presents the design and formalization of an anomaly detection system for mass spectrometry and proteomics data, combining an LLM pipeline for experimental context inference and natural-language rule formalization, a rule evaluation engine with individual, global, and group-level constraints, and a family of solvers --exact Constraint Satisfaction Problem (CSP), scalable Simulated Annealing (SA), and a hybrid strategy-- that search for the minimum subset of measurements to remove so that all hard constraints are satisfied. The system supports both user-supplied data and reproducible synthetic generation, covering the MS1, DDA, quantitative proteomics, and isotopic archetypes, each with controlled anomalies that provide ground truth for benchmarking. The experimental methodology is defined to compare accuracy, time, and convergence behavior among the solvers, and demonstrates that the most effective strategy is a hybrid solver, which exploits the exactness of the CSP algorithm and the scalability of the SA algorithm.
+
+\textbf{Keywords:} anomaly detection; mass spectrometry; proteomics; LLM; CSP; Simulated Annealing.
+
+\clearpage
+\tableofcontents
+\clearpage
+
+\pagenumbering{arabic}
+
+% ------------------------------------------------------------------
+\chapter{Introducción}
+
+%TODO: Presentar antecedentes y parte de marco teorico con referencias bibliograficas validas
+
+%TODO: Perfeccionar y reestructurar adeuadamente el parrafo siguiente:
+El trabajo se enmarca en el análisis automatizado de datos experimentales de espectrometría de
+masas y proteómica. El sistema busca identificar observaciones anómalas bajo un conjunto de reglas
+de calidad expresadas por el usuario y formalizadas internamente en restricciones ejecutables.
+El informe cubre la descripción del problema, el modelado formal, la arquitectura completa del sistema,
+la generación del dataset, el diseño de algoritmos, el papel del LLM, la metodología experimental y
+un esquema para reportar resultados y análisis. También se discuten limitaciones y posibles mejoras.
+
+% ------------------------------------------------------------------
+\chapter{Discusión de la solución}
+
+\section{Descripción del problema}
+%TODO: Refinar y extender la descripcion del problema
+En entornos de espectrometría de masas y proteómica, un experimento puede contener mediciones
+incorrectas, inconsistentes o físicamente improbables. Estas anomalías pueden aparecer como valores
+de m/z fuera de rango, intensidades negativas, errores de masa elevados, estados de carga imposibles,
+patrones isotópicos incoherentes, o violaciones de cobertura y unicidad en grupos biológicos.
+
+El problema que aborda el sistema puede formularse como un problema de depuración de datos con
+restricciones: dado un conjunto de mediciones y un catálogo de reglas duras y blandas, se desea
+identificar el subconjunto mínimo de observaciones que debe eliminarse para que el resto del dataset
+cumpla todas las restricciones duras. De forma secundaria, el sistema genera explicaciones textuales
+para facilitar la interpretación científica de las anomalías detectadas.
+
+% ------------------------------------------------------------------
+\section{Modelado formal}
+%TODO: verificar y refinar el modelado y extender explicaciones:
+Sea $D = \{m_1, m_2, \dots, m_n\}$ el conjunto de mediciones. Cada medición $m_i$ se modela como un
+registro con un índice lógico y un diccionario de campos:
+
+\[
+m_i = \langle \mathrm{index}_i, \mathrm{fields}_i, \mathrm{raw\_row}_i \rangle,
+\quad
+\mathrm{fields}_i : \mathcal{K} \to \mathcal{V}.
+\]
+
+Sea $\Sigma$ el esquema del experimento, donde se especifican los campos, el campo clave, el campo de
+agrupación y el orden natural de las observaciones. Sea $\mathcal{R} = \mathcal{R}_h \cup \mathcal{R}_s$
+el conjunto de reglas, particionado en restricciones duras y blandas. Cada regla $r \in \mathcal{R}$
+tiene:
+
+\[
+r = \langle \mathrm{id}, \mathrm{tipo}, \mathrm{alcance}, \mathrm{severidad}, \mathrm{parametros}, w \rangle.
+\]
+
+El objetivo principal se expresa como:
+
+\[
+\min_{S \subseteq \{1,\dots,n\}} |S|
+\quad \text{sujeto a} \quad
+D \setminus S \models \mathcal{R}_h.
+\]
+
+Cuando se emplea Simulated Annealing, el problema se reformula mediante una función de energía:
+
+\[
+E(S) =
+\alpha \sum (\text{violaciones duras} \cdot w)
++
+\beta \sum (\text{violaciones blandas} \cdot w)
++
+\gamma |S|,
+\]
+
+donde $\alpha$, $\beta$ y $\gamma$ ponderan la severidad de las infracciones y el tamaño del conjunto
+de eliminación.
+
+% ------------------------------------------------------------------
+\chapter{Descripción del sistema}
+%TODO: perfeccionar descripcion general
+El sistema se organiza como un pipeline modular con separación clara entre datos, reglas, solvers y explicabilidad.
+
+\section{Flujo principal}
+%TODO: Extender descripcion del flujo
+\begin{enumerate}[label=\arabic*.]
+    \item El usuario aporta una descripción experimental, reglas en lenguaje natural y, si corresponde,
+    un archivo CSV con mediciones.
+    \item El componente LLM infiere contexto, esquema y reglas estructuradas.
+    \item El motor de reglas evalúa las mediciones y marca las violaciones para cada restricción.
+    \item El solver busca el subconjunto mínimo de mediciones a eliminar para satisfacer las restricciones duras.
+    \item El módulo de evaluación calcula métricas frente a la verdad terreno cuando está disponible.
+    \item El LLM puede generar explicaciones científicas para cada anomalía detectada.
+\end{enumerate}
+
+\section{Componentes funcionales}
+%TODO: Extender y refinar descripcion de los componentes funcionales principales del sistema
+\subsection{Backend orquestador}
+El backend centraliza todas las capacidades del sistema: registro de experimentos, generación de datos,
+carga de CSV, detección, benchmarking, persistencia de resultados y gestión de configuración. Su diseño
+evita la entrada/salida interactiva directa, lo que facilita su reutilización desde CLI o interfaz gráfica.
+
+\subsection{Motor de reglas}
+El motor evalúa 16 tipos de reglas distribuidas en tres niveles: individuales, globales y por grupos.
+Entre ellas se incluyen rangos, umbrales, errores ppm, unicidad, monotonía, correlación, patrones
+isotópicos, cobertura, estados de carga y número de cortes perdidos.
+
+\subsection{Solvers}
+El sistema contempla tres estrategias de resolución:
+\begin{itemize}
+    \item \textbf{CSP exacto:} explora subconjuntos de eliminación por Branch-and-Bound y garantiza optimalidad,
+    pero su costo crece rápidamente con el tamaño del dataset.
+    \item \textbf{Simulated Annealing:} usa una función de energía y un esquema de enfriamiento geométrico
+    para obtener soluciones aproximadas en datasets grandes.
+    \item \textbf{Híbrido:} intenta primero la búsqueda exacta y, si se supera un límite temporal o conviene
+    cambiar de estrategia, recurre al solver metaheurístico.
+\end{itemize}
+
+\subsection{Interfaz de usuario}
+La arquitectura también contempla una interfaz gráfica modular, organizada en pestañas para detección,
+configuración, benchmarking, generación, inspección y consulta de resultados previos. El diseño prioriza
+la robustez, el aislamiento de estado y la reutilización de componentes.
+
+% ------------------------------------------------------------------
+\section{Dataset}
+%TODO: extender y refinar descripcion del dataset y del generador de datos
+El sistema puede trabajar con dos tipos de entrada:
+
+\begin{itemize}
+    \item \textbf{Datos obtenidos:} archivos CSV cargados por el usuario, sin asumir un esquema fijo.
+    \item \textbf{Datos generados:} instancias sintéticas reproducibles creadas por el simulador interno.
+\end{itemize}
+
+En este trabajo se documenta principalmente el dataset generado, ya que permite disponer de verdad
+terreno exacta para evaluación cuantitativa.
+
+El simulador genera cuatro arquetipos experimentales:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{>{\bfseries}p{2.3cm} X}
+\toprule
+MS1 & Señales de barrido con $m/z$, intensidad, ruido, SNR y tiempo de retención. Las anomalías
+incluyen valores fuera de rango, intensidades negativas, picos espurios y SNR bajo. \\
+DDA & Identificaciones peptídicas con precursor y masa teórica, error en ppm, carga, puntuación,
+retención y cortes perdidos. Se inyectan errores de masa altos, cargas inválidas, puntuaciones bajas
+y cortes perdidos excesivos. \\
+Proteómica & Cuantificación de péptidos por grupo proteico con intensidades en dos condiciones,
+\textit{ratio}, \textit{log2 ratio}, cobertura y número esperado de péptidos. Las anomalías incluyen
+ratios extremos, intensidades cero y duplicados. \\
+Isótopos & Patrones isotópicos por compuesto con índice isotópico, m/z e intensidades observadas y
+teóricas. Se inyectan inversiones de patrón y picos intensificados de forma anómala. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La generación es reproducible porque usa un generador aleatorio inicializado por semilla. Además,
+cada instancia incluye una lista de índices de anomalía inyectada, lo que permite evaluar de forma
+objetiva precisión, recobrado y F1.
+
+%TODO: Refinar y extender explicacion de por qué el dataset cumple las condiciones del problema
+El dataset sintético cumple las condiciones del problema definido por tres razones:
+\begin{enumerate}[label=\arabic*.]
+    \item Respeta la estructura semántica de cada dominio experimental.
+    \item Incorpora anomalías controladas compatibles con las reglas formales del sistema.
+    \item Proporciona verdad terreno para comparar la salida del solver con la referencia correcta.
+\end{enumerate}
+
+%TODO: Refinar presentacion de limitacion y sugerir bibliografias iniciales que revisar sobre el tema
+Los datos químicos y las suposiciones de dominio deben revisarse con mayor detalle y compararse con
+bibliografía relevante del área antes de considerarlos definitivos. En particular, las tolerancias,
+distribuciones simuladas y umbrales fisicoquímicos empleados como base de las reglas deben validarse
+contra fuentes especializadas y, cuando sea posible, contra datos reales.
+
+% ------------------------------------------------------------------
+\section{Diseño de los algoritmos utilizados}
+%TODO: Profundizar en la descripcion y xplicacion de los algoritmos utilizados, quiza incluyendo fragmentos relevantes de pseudocodigo con verbatim donde sea necesario
+
+\subsection{Extracción y formalización con LLM}
+%TODO: Destacar rol de soporte semantico del sistema
+El LLM cumple tres funciones:
+\begin{enumerate}[label=\alph*)]
+    \item inferir el contexto experimental, el esquema de campos y los tipos de datos;
+    \item convertir reglas escritas en lenguaje natural a reglas estructuradas;
+    \item generar explicaciones científicas para las anomalías detectadas.
+\end{enumerate}
+
+La interfaz es independiente del proveedor, por lo que el sistema puede trabajar con modelos locales o en
+la nube. Si el proveedor no está disponible, las rutas dependientes del LLM fallan de forma controlada.
+
+\subsection{Diseño del motor de reglas}
+Cada regla se evalúa sobre una o varias mediciones según su alcance. El motor agrupa el comportamiento por
+tipo de restricción y devuelve, para cada regla, los índices que la violan. Esta salida alimenta al solver,
+que sólo necesita resolver sobre el conjunto de índices conflictivos.
+
+\subsection{Diseño del solver exacto}
+El solver CSP usa búsqueda por Branch-and-Bound sobre subconjuntos de eliminación. La estrategia prioriza
+candidatos obligatorios y poda ramas que ya no pueden mejorar la mejor solución encontrada. Su ventaja es
+que produce una solución óptima; su limitación es el costo combinatorio.
+
+\subsection{Diseño del solver Simulated Annealing}
+El solver metaheurístico representa cada solución como un conjunto de mediciones activas o eliminadas.
+La vecindad puede incluir operaciones de \textit{flip} y \textit{swap}. La temperatura sigue una
+disminución geométrica y el criterio de aceptación permite escapar de óptimos locales. La función de
+energía penaliza tanto violaciones de reglas como el número de eliminaciones.
+
+\subsection{Diseño del solver híbrido}
+La estrategia híbrida intenta aprovechar la optimalidad del solver exacto y la escalabilidad del
+metaheurístico. Primero explora la búsqueda exacta con un límite temporal; si no concluye a tiempo,
+el sistema toma el mejor punto de partida disponible y continúa con Simulated Annealing.
+
+% ------------------------------------------------------------------
+\chapter{Metodología experimental}
+%TODO: Reestructurar, extender y refinar cientificamente la metodologia experimental
+
+\section{Objetivo de la evaluación}
+La evaluación experimental debe medir dos aspectos:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Calidad de detección:} qué tan bien el sistema recupera las anomalías reales.
+    \item \textbf{Costo computacional:} tiempo de ejecución y número de iteraciones o exploraciones.
+\end{enumerate}
+
+\section{Diseño experimental}
+La comparación sugerida es la siguiente:
+\begin{itemize}
+    \item ejecutar la misma instancia con CSP, Simulated Annealing e híbrido;
+    \item repetir el experimento sobre varios tipos de dataset y tasas de anomalía;
+    \item usar la misma semilla cuando se requiera reproducibilidad;
+    \item registrar solución, tiempo, iteraciones y, cuando exista verdad terreno, métricas de evaluación.
+\end{itemize}
+
+\section{Cómo correr la evaluación}
+Una forma natural de ejecutar la evaluación es:
+\begin{verbatim}
+python cli.py generate --types ms1 --rate 0.10 --n 200
+python cli.py detect --type ms1 --solver hybrid --ground-truth ...
+python cli.py benchmark
+\end{verbatim}
+
+En el \textit{backend}, la evaluación compara las anomalías detectadas con los índices verdaderos mediante
+métricas clásicas:
+\[
+\mathrm{Precision} = \frac{TP}{TP + FP},
+\qquad
+\mathrm{Recall} = \frac{TP}{TP + FN},
+\qquad
+\mathrm{F1} = \frac{2 \cdot \mathrm{Precision} \cdot \mathrm{Recall}}{\mathrm{Precision} + \mathrm{Recall}}.
+\]
+
+\section{Cómo interpretar la evaluación}
+\begin{itemize}
+    \item \textbf{Alta precisión} indica que el sistema produce pocos falsos positivos.
+    \item \textbf{Alto recobrado} indica que encuentra la mayoría de las anomalías reales.
+    \item \textbf{F1 alto} sugiere un balance razonable entre precisión y recobrado.
+    \item \textbf{Tiempo bajo} favorece la aplicación sobre datasets grandes o en modo interactivo.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\chapter{Discusión de resultados}
+%TODO: Proponer esqueleto listo para rellenar con datos reales obtenidos (marcar con \placeholder{} si no se tienen)
+
+% ------------------------------------------------------------------
+\chapter{Limitaciones y posibles mejoras}
+%TODO: ser mas autocriticos. refinar para presentar de forma mas cientifica
+\section{Limitaciones}
+\begin{itemize}
+    \item El dataset sintético simplifica parte de la complejidad biológica y química real.
+    \item Algunas reglas dependen de supuestos de dominio que todavía requieren validación empírica.
+    \item Los datos químicos deben revisarse más a fondo y compararse con bibliografía relevante antes de
+    usarlos como referencia definitiva.
+    \item El rendimiento del LLM depende del proveedor, de la calidad del prompt y de la disponibilidad del servicio.
+    \item El solver exacto no escala bien cuando el número de mediciones crece mucho.
+\end{itemize}
+
+\section{Posibles mejoras}
+\begin{itemize}
+    \item Incorporar validación cruzada contra datasets reales anotados.
+    \item Refinar los umbrales químicos y espectrométricos con bibliografía especializada.
+    \item Añadir más reglas por grupo y más criterios estadísticos robustos.
+    \item Registrar intervalos de confianza o varianza de las métricas.
+    \item Explorar estrategias híbridas adicionales o metaheurísticas alternativas.
+    \item Diseñar un módulo de explicación más controlado por plantillas científicas.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\chapter{Conclusiones}\\
+%TODO: Refinar conclusiones explicando apropiadamente como el sistema sirve para resolver el problema resuelto y resumir los resultados de la discusion de resultados. Incluir la imprtancia de las habilidades desarrolladas con el proyecto, como la vinculacion de LLMs con algoritmos de IA clasicos de forma complementaria.
+
+El sistema propuesto integra detección de anomalías, formalización de reglas, resolución por
+optimización y explicación asistida por LLM en una sola arquitectura modular. El uso de datasets
+sintéticos reproducibles permite evaluar con verdad terreno, mientras que el soporte para CSV reales
+hace posible aplicar el sistema a nuevos contextos sin reescritura estructural.
+
+La principal contribución metodológica es la separación clara entre la semántica del problema
+(contexto y reglas), la verificación formal (motor de reglas) y la optimización (solvers).
+Esta separación facilita la extensibilidad y la experimentación controlada.
+
+Como trabajo futuro, será importante reforzar la validación de los supuestos químicos, contrastar
+las reglas con bibliografía de referencia y completar el análisis de resultados con evidencias
+numéricas obtenidas en la evaluación experimental.
+
+%TODO: incluir referencias reales y relacionadas con el campo de la IA, de la simulacion y de la quimica analitica. no puede faltar el libro Artificial Intelligence: A Modern Approach (Fourth Edition)
+
+\end{document}

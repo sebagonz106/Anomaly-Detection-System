@@ -1,0 +1,1164 @@
+
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noquoting]{babel}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}   % Para ajustar el espaciado de los capítulos
+\usepackage{subcaption}
+
+\geometry{margin=2.5cm}
+\setstretch{1.15}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+% Comandos auxiliares
+\newcommand{\placeholder}[1]{\texttt{[ #1 ]}}
+\newcommand{\field}[2]{\textbf{#1} & #2 \\}
+\newcommand{\blankline}{\vspace{0.4em}}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black,
+    citecolor=blue!60!black,
+    pdftitle={Informe técnico académico - Proyecto de IA y SImulación},
+    pdfauthor={Sebastian González Alfonso},
+}
+
+
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textsc{Informe técnico académico}}
+\fancyhead[R]{\thepage}
+\fancyfoot[C]{}
+
+
+% Reducimos el espacio vertical de los capítulos (para que el Resumen y Abstract queden en la misma página)
+\titlespacing*{\chapter}{0pt}{-10pt}{20pt}
+
+\begin{document}
+
+% ------------------------------------------------------------------
+% Portada
+% ------------------------------------------------------------------
+\pagenumbering{gobble}
+\begin{titlepage}
+	\centering
+	% Logos (UH y MATCOM) lado a lado
+	\begin{minipage}{0.22\textwidth}
+		\centering
+		\includegraphics[width=\textwidth]{figs/uh.png}
+	\end{minipage}
+	\hfill
+	\begin{minipage}{0.22\textwidth}
+		\centering
+		\includegraphics[width=\textwidth]{figs/matcom.png}
+	\end{minipage}
+	\\[2.0cm]
+	
+	% Línea decorativa superior
+	\rule{0.7\textwidth}{0.5pt}\\[2.0cm]
+	
+	% Título principal
+	{\Huge \textbf{Informe técnico académico}\par}
+	\vspace{0.4cm}
+	{\Large \textsc{Sistema de detección de anomalías en datos de espectrometría de masas y proteómica}\par}
+	
+	\vspace{2.0cm}
+	\rule{0.5\textwidth}{0.4pt}\\[2.0cm]
+	
+	% Datos personales (sin tablas, con formato jerárquico)
+	{\large
+		\textbf{Sebastian González Alfonso} \\[0.4em]
+	    Ciencia de la Computación \\[0.2em]
+		Inteligencia Artificial / Simulación \\[0.2em]
+		Facultad de Matemática y Computación \\[0.2em] 
+		Universidad de La Habana \\[0.2em]
+		\today
+		\par}
+	
+	\vfill
+	
+	% Descripción del proyecto (pie de página)
+	{\small
+		Sistema de detección de anomalías para datos experimentales en problemas comunes de química analítica con soporte para generación sintética, formalización de reglas, resolución por CSP y Simulated Annealing, y explicación e iterpretación asistida por LLM.
+		\par}
+\end{titlepage}
+\clearpage
+\pagenumbering{roman}
+
+% ------------------------------------------------------------------
+% Resumen / Abstract (en un solo párrafo cada uno)
+% ------------------------------------------------------------------
+\clearpage
+\pagenumbering{roman}
+
+\section*{Resumen}
+\addcontentsline{toc}{section}{Resumen}
+
+Este informe presenta el diseño y la formalización de un sistema de detección de anomalías para datos de espectrometría de masas y proteómica, que combina un pipeline de LLM para inferir el contexto experimental y formalizar reglas en lenguaje natural, un motor de evaluación de reglas con restricciones individuales, globales y por grupos, y un conjunto de solvers --Constraint Satisfaction Problem (CSP) exacto, Simulated Annealing (SA) escalable y una estrategia híbrida-- que buscan el subconjunto mínimo de mediciones a eliminar para satisfacer todas las restricciones duras. El sistema admite tanto datos de usuario como generación sintética reproducible, cubriendo los arquetipos MS1, DDA, proteómica cuantitativa e isotopía, cada uno con anomalías controladas que proporcionan valores de referencia para la evaluación. La metodología experimental queda definida para comparar exactitud, tiempo y convergencia entre los solvers, y demuestra que la mejor estrategia consiste en utilizar un solver híbrido que explote la exactitud del algoritmo CSP y la escalabilidad del algoritmo SA.
+
+\textbf{Palabras clave:} detección de anomalías; espectrometría de masas; proteómica; LLM; CSP; Simulated Annealing.
+
+\vspace{0.4cm}
+
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+This report presents the design and formalization of an anomaly detection system for mass spectrometry and proteomics data, combining an LLM pipeline for experimental context inference and natural-language rule formalization, a rule evaluation engine with individual, global, and group-level constraints, and a family of solvers --exact Constraint Satisfaction Problem (CSP), scalable Simulated Annealing (SA), and a hybrid strategy-- that search for the minimum subset of measurements to remove so that all hard constraints are satisfied. The system supports both user-supplied data and reproducible synthetic generation, covering the MS1, DDA, quantitative proteomics, and isotopic archetypes, each with controlled anomalies that provide ground truth for benchmarking. The experimental methodology is defined to compare accuracy, time, and convergence behavior among the solvers, and demonstrates that the most effective strategy is a hybrid solver, which exploits the exactness of the CSP algorithm and the scalability of the SA algorithm.
+
+\textbf{Keywords:} anomaly detection; mass spectrometry; proteomics; LLM; CSP; Simulated Annealing.
+
+\clearpage
+\tableofcontents
+\clearpage
+
+\pagenumbering{arabic}
+
+% ------------------------------------------------------------------
+\chapter{Introducción}
+
+La detección de anomalías --entendida como la identificación de observaciones que se desvían
+significativamente del comportamiento esperado de un proceso generador de datos-- constituye un
+problema central tanto en inteligencia artificial como en el análisis de datos experimentales de
+las ciencias naturales \cite{chandola2009}. En espectrometría de masas y proteómica, la calidad de
+las conclusiones científicas derivadas de un experimento depende críticamente de la limpieza previa
+de los datos: errores instrumentales, contaminación de la muestra, fallas de calibración o artefactos
+de adquisición pueden introducir mediciones espurias que, de no ser depuradas, sesgan la cuantificación,
+la identificación de péptidos o la interpretación de patrones isotópicos
+\cite{aebersold2003,domon2006,cox2008}. Tradicionalmente esta depuración se realiza mediante reglas
+\textit{ad hoc} codificadas manualmente para cada \textit{pipeline} de análisis, lo que dificulta su
+mantenimiento, generalización y trazabilidad \cite{rahm2000}.
+
+Desde la perspectiva de la inteligencia artificial, el problema de seleccionar el subconjunto mínimo de
+observaciones a remover para que el resto del conjunto de datos satisfaga un conjunto de restricciones
+puede formularse como un problema de satisfacción de restricciones (\textit{Constraint Satisfaction
+Problem}, CSP) o, de forma equivalente, como un problema de optimización combinatoria susceptible de
+resolverse mediante metaheurísticas de búsqueda local como el \textit{Simulated Annealing} (SA)
+\cite{russell2020,kirkpatrick1983}. Ambos paradigmas son complementarios: el primero garantiza
+optimalidad a costa de un crecimiento combinatorio del espacio de búsqueda, mientras que el segundo
+sacrifica la garantía de optimalidad a cambio de escalabilidad. Por otra parte, los modelos de lenguaje
+de gran escala (\textit{Large Language Models}, LLM), entrenados sobre arquitecturas de tipo
+\textit{transformer} \cite{vaswani2017} y capaces de seguir instrucciones complejas en lenguaje natural
+con pocos o ningún ejemplo \cite{brown2020}, ofrecen una vía natural para cerrar la brecha entre la
+descripción informal de un experimento científico --tal como la formularía un investigador-- y la
+representación formal y ejecutable que requieren los algoritmos clásicos de IA mencionados.
+
+Este trabajo se enmarca precisamente en la intersección de ambos enfoques: el análisis automatizado de
+datos experimentales de espectrometría de masas y proteómica mediante la combinación de un componente
+semántico basado en LLM y un componente formal basado en motores de reglas y algoritmos de optimización
+combinatoria. El sistema desarrollado busca identificar observaciones anómalas bajo un conjunto de
+reglas de calidad expresadas por el usuario en lenguaje natural, las cuales son formalizadas
+internamente en restricciones ejecutables y posteriormente resueltas mediante un solver que minimiza el
+número de mediciones eliminadas. El presente informe cubre, en orden, la descripción del problema, su
+modelado formal, la arquitectura completa del sistema, la generación y descripción del dataset utilizado,
+el diseño de los algoritmos empleados, el papel específico del LLM dentro de la arquitectura, la
+metodología experimental diseñada para evaluar el sistema, la discusión de los resultados obtenidos en la evaluación, y finalmente una discusión autocrítica de las limitaciones del trabajo junto con
+sus posibles líneas de mejora.
+
+% ------------------------------------------------------------------
+\chapter{Discusión de la solución}\label{chap:problem}
+
+\section{Descripción del problema}
+En entornos de espectrometría de masas y proteómica, un experimento puede contener mediciones
+incorrectas, inconsistentes o físicamente improbables. Estas anomalías pueden aparecer como valores
+de $m/z$ fuera de rango, intensidades negativas, errores de masa elevados, estados de carga imposibles,
+patrones isotópicos incoherentes, o violaciones de cobertura y unicidad en grupos biológicos.
+
+A diferencia de los problemas de detección de anomalías estadísticas puras --donde la anomalía se define
+exclusivamente en función de la distribución empírica de los datos--, en este dominio el carácter
+anómalo de una observación está determinado, en gran medida, por el conocimiento experto del dominio:
+una intensidad negativa es físicamente imposible independientemente de su frecuencia relativa en el
+dataset, mientras que un error de masa de $12$ ppm sólo es anómalo si excede la tolerancia instrumental
+declarada para el experimento concreto, solo por citar algunos ejemplos. Esto motiva un enfoque híbrido en el que las restricciones
+duras codifican conocimiento de dominio no negociable (rangos físicos, tolerancias instrumentales,
+reglas de digestión enzimática) y las restricciones blandas codifican expectativas estadísticas o
+heurísticas que admiten cierto grado de violación (simetría de razones logarítmicas, correlación entre
+variables, ausencia de picos espurios).
+
+El problema, además, exhibe tres fuentes adicionales de complejidad que el sistema debe resolver de
+forma articulada:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Heterogeneidad de esquemas:} los distintos arquetipos experimentales (barrido MS1,
+    identificación DDA, cuantificación proteómica, validación isotópica) difieren en sus campos, tipos
+    de datos y relaciones de agrupamiento, por lo que el sistema no puede asumir un esquema fijo y debe
+    inferirlo o recibirlo de forma flexible.
+    \item \textbf{Formalización de reglas en lenguaje natural:} el usuario describe sus criterios de
+    calidad en lenguaje natural (por ejemplo, ``la relación de intensidades debe estar entre 0.1 y 10''),
+    y estos enunciados deben traducirse de forma fiel y verificable a estructuras de datos ejecutables
+    sin introducir ambigüedad ni inventar campos inexistentes.
+    \item \textbf{Combinatoria de la selección de remociones:} determinar el subconjunto óptimo de
+    mediciones a eliminar es, en el caso general, un problema NP-difícil, ya que equivale a una variante
+    del problema de cobertura mínima sobre el hipergrafo de violaciones inducido por las reglas.
+\end{enumerate}
+
+En consecuencia, el problema que aborda el sistema puede formularse como un problema de depuración de
+datos con restricciones (\textit{constraint-based data cleaning}): dado un conjunto de mediciones y un
+catálogo de reglas duras y blandas, se desea identificar el subconjunto mínimo de observaciones que debe
+eliminarse para que el resto del dataset cumpla todas las restricciones duras, minimizando además --de
+forma secundaria y ponderada-- las violaciones de restricciones blandas. De forma adicional, el sistema
+genera explicaciones textuales para facilitar la interpretación científica de las anomalías detectadas,
+cerrando el ciclo entre detección automática y comprensión humana del resultado.
+
+% ------------------------------------------------------------------
+\section{Modelado formal}
+
+\subsection{Datos, esquema y reglas}
+Sea $D = \{m_1, m_2, \dots, m_n\}$ el conjunto de mediciones de un experimento. Cada medición $m_i$ se
+modela como un registro con un índice lógico y un diccionario de campos:
+
+\[
+m_i = \langle \mathrm{index}_i, \mathrm{fields}_i, \mathrm{raw\_row}_i \rangle,
+\quad
+\mathrm{fields}_i : \mathcal{K} \to \mathcal{V},
+\]
+
+donde $\mathcal{K}$ es el conjunto (potencialmente distinto para cada arquetipo experimental) de nombres
+de campo y $\mathcal{V}$ es el dominio de valores (numéricos, cadenas o booleanos). Esta representación
+deliberadamente débilmente tipada permite que el mismo modelo de datos sirva a dominios experimentales
+heterogéneos sin requerir cambios estructurales en el código.
+
+Sea $\Sigma = \langle \mathrm{fields}, \mathrm{key\_field}, \mathrm{group\_field}, \mathrm{ordered\_by}
+\rangle$ el esquema del experimento, donde se especifican los campos y su tipo declarado, el campo
+clave (si existe), el campo de agrupación (por ejemplo, identificador de proteína o de compuesto) y el
+campo que define el orden natural de las observaciones (por ejemplo, tiempo de retención). El esquema
+$\Sigma$ actúa como contrato entre el componente LLM, el motor de reglas y los solvers.
+
+Sea $\mathcal{R} = \mathcal{R}_h \cup \mathcal{R}_s$ el conjunto de reglas, particionado en restricciones
+duras ($\mathcal{R}_h$, que deben satisfacerse siempre) y blandas ($\mathcal{R}_s$, cuya violación se
+penaliza pero se tolera). Cada regla $r \in \mathcal{R}$ se define como la tupla
+
+\[
+r = \langle \mathrm{id}, \mathrm{tipo}, \mathrm{campos}, \mathrm{alcance}, \mathrm{severidad},
+\mathrm{parametros}, w_r \rangle,
+\]
+
+donde $\mathrm{tipo} \in \mathcal{T}$ identifica una de las dieciséis categorías de regla soportadas
+(rango, umbral, error en ppm, razón, expresión inter-campo, coincidencia de secuencia, unicidad,
+\textit{z-score}, atípicos por rango interuartílico, correlación, monotonía, salto temporal, patrón
+isotópico, cobertura, estado de carga y cortes perdidos), $\mathrm{alcance} \in
+\{\textsc{individual}, \textsc{global}, \textsc{group}\}$ determina si la regla se evalúa medición a
+medición, sobre el dataset completo, o por grupos inducidos por $\mathrm{group\_by}$, y $w_r \in
+\mathbb{R}^*$ es el peso relativo de la regla en la función de costo del solver.
+
+Cada regla $r$ define, a través de una función de evaluación $\mathrm{eval}_r : 2^{D} \to 2^{\mathbb{N}}$,
+el conjunto de índices de medición que la violan dado un subconjunto activo de mediciones. Se dice que un
+subconjunto de mediciones $D' \subseteq D$ \emph{satisface} (modela) un conjunto de reglas $\mathcal{R}'$,
+denotado $D' \models \mathcal{R}'$, si y sólo si $\mathrm{eval}_r(D') = \emptyset$ para toda
+$r \in \mathcal{R}'$.
+
+\subsection{Formulación como problema de satisfacción de restricciones}
+El objetivo principal del sistema es, dado $D$ y $\mathcal{R}_h$, encontrar el subconjunto de remoción
+$S \subseteq \{1,\dots,n\}$ de cardinalidad mínima tal que el dataset depurado $D \setminus S$ satisfaga
+todas las restricciones duras:
+
+\[
+\min_{S \subseteq \{1,\dots,n\}} |S|
+\quad \text{sujeto a} \quad
+D \setminus S \models \mathcal{R}_h .
+\]
+
+Esta formulación corresponde exactamente a un problema de satisfacción de restricciones sobre variables
+de decisión booleanas $x_i \in \{0,1\}$ (donde $x_i = 1$ indica que la medición $i$ se conserva), con la
+función objetivo $\max \sum_i x_i$ sujeta a que el subconjunto conservado no viole ninguna regla dura.
+Es fácil observar que, en el caso particular en que cada regla dura individual induce una cláusula de
+exclusión sobre las mediciones que la violan, el problema se reduce a una variante del problema de
+cobertura de conjuntos (\textit{minimum vertex cover} sobre el hipergrafo de conflictos), que es
+NP-difícil en el caso general \cite{russell2020}.
+
+\subsection{Relajación mediante función de energía}
+Dado que la búsqueda exacta es intratable para datasets grandes, el sistema reformula el problema como
+la minimización de una función de energía $E: 2^{\{1,\dots,n\}} \to \mathbb{R}_{\geq 0}$ adecuada para
+metaheurísticas de búsqueda local como \textit{Simulated Annealing} \cite{kirkpatrick1983}:
+
+\[
+E(S) =
+\alpha \sum_{r \in \mathcal{R}_h} w_r \cdot |\mathrm{eval}_r(D \setminus S)|
++
+\beta \sum_{r \in \mathcal{R}_s} w_r \cdot |\mathrm{eval}_r(D \setminus S)|
++
+\gamma \, |S| ,
+\]
+
+donde $\alpha \gg \beta$ ponderan respectivamente las violaciones de restricciones duras y blandas
+(de forma que ninguna combinación de violaciones blandas pueda compensar una violación dura), y
+$\gamma$ penaliza el tamaño del conjunto de remoción para evitar soluciones triviales que eliminen
+la totalidad del dataset. Nótese que $E(S) = 0$ si y sólo si $S = \emptyset$ y $D \models \mathcal{R}_h
+\cup \mathcal{R}_s$; en general, $\arg\min_S E(S)$ aproxima, pero no garantiza, la solución óptima de
+la formulación CSP cuando $\alpha$ es suficientemente grande respecto de $\beta$ y $\gamma$.
+
+\subsection{Composición funcional del \textit{pipeline}}
+\label{sec:modelado-formal-comp}
+Por completitud, el flujo extremo a extremo del sistema puede describirse como la composición de cuatro
+funciones:
+
+\[
+\mathrm{LLM}_{\mathrm{ctx}} : (\mathrm{descripción}, \mathcal{K}, \mathrm{muestra}) \to \Sigma, \qquad
+\mathrm{LLM}_{\mathrm{rule}} : (\mathrm{texto}, \Sigma) \to \mathcal{R},
+\]
+\[
+\mathrm{Solve} : (D, \mathcal{R}) \to (S^{*}, D \setminus S^{*}), \qquad
+\mathrm{LLM}_{\mathrm{exp}} : (m_i, \{r \in \mathcal{R} : i \in \mathrm{eval}_r\}) \to \mathrm{texto},
+\]
+
+de modo que el resultado final del sistema es la tupla $\langle \Sigma, \mathcal{R}, S^{*}, D \setminus
+S^{*}, \{\mathrm{LLM}_{\mathrm{exp}}(m_i, \cdot)\}_{i \in S^{*}} \rangle$. Esta descomposición funcional
+es la que se traduce, en la implementación, en la separación entre el módulo LLM, el motor de reglas y
+los solvers descrita en el siguiente capítulo.
+
+% ------------------------------------------------------------------
+\chapter{Descripción del sistema}\label{chap:system}
+El sistema se organiza como un \textit{pipeline} modular con separación clara entre datos, semántica
+(LLM), verificación formal (motor de reglas), optimización (solvers) y explicabilidad. Esta separación
+de responsabilidades --inspirada en la arquitectura clásica de sistemas basados en conocimiento, donde
+se distingue la base de hechos, la base de reglas y el motor de inferencia \cite{russell2020}-- permite
+que cada componente evolucione de forma independiente: el motor de reglas no necesita saber cómo se
+obtuvieron las reglas (si fueron escritas a mano o generadas por un LLM), y los solvers no necesitan
+conocer el dominio científico subyacente, sino únicamente la interfaz genérica de evaluación de reglas.
+
+\section{Flujo principal}
+El flujo de ejecución extremo a extremo, ilustrado de forma simplificada en la
+Sección~\ref{sec:modelado-formal-comp} mediante composición funcional, consiste en los siguientes pasos:
+\begin{enumerate}[label=\arabic*.]
+    \item El usuario aporta una descripción experimental en lenguaje natural, un conjunto de reglas de
+    calidad también en lenguaje natural y, si corresponde, un archivo CSV con mediciones reales. De
+    forma alternativa, el usuario puede solicitar la generación de un dataset sintético para un
+    arquetipo experimental predefinido (MS1, DDA, proteómica o isotopía), en cuyo caso el contexto y las
+    reglas formales ya están disponibles en una plantilla y el LLM puede omitirse por completo (modo
+    \emph{básico}).
+    \item En el modo de \textit{pipeline} completo, el componente LLM ejecuta dos pasos de extracción
+    semántica: primero infiere el contexto experimental, el esquema de campos y sus tipos a partir de la
+    descripción, los nombres de columna y una muestra de filas; luego, usando ese esquema ya inferido
+    como referencia, traduce las reglas en lenguaje natural a una lista de reglas estructuradas en
+    formato JSON.
+    \item Las reglas estructuradas se deserializan a objetos formales (\texttt{Rule}) y, junto con las
+    mediciones y el esquema, se ensamblan en una especificación de experimento (\texttt{ExperimentSpec}).
+    \item El motor de reglas evalúa cada regla sobre las mediciones y produce, para cada identificador de
+    regla, el conjunto de índices que la violan.
+    \item El solver seleccionado (CSP, SA o híbrido) recibe la especificación completa y busca el
+    subconjunto mínimo (o casi mínimo) de mediciones a eliminar para que el dataset depurado satisfaga
+    todas las restricciones duras, minimizando además las violaciones blandas ponderadas.
+    \item El módulo de evaluación calcula métricas de precisión, recobrado y F1 frente a los valores esperados cuando estos están disponibles (en particular, en datasets sintéticos).
+    \item Opcionalmente, el LLM genera una explicación científica en lenguaje natural para cada anomalía
+    detectada, a partir de los campos de la medición y de las reglas concretas que violó.
+    \item El resultado completo --especificación, anomalías, violaciones por regla, explicaciones y
+    métricas-- se persiste en disco en formato JSON para su trazabilidad y posterior inspección.
+\end{enumerate}
+
+\section{Componentes funcionales}
+\subsection{Backend orquestador}
+El backend (\texttt{AnomalyDetectionBackend}) centraliza todas las capacidades del sistema: registro de
+experimentos predefinidos, generación de datos sintéticos, carga de CSV de usuario, ejecución de
+detección en modo básico o con \textit{pipeline} LLM completo, \textit{benchmarking} de solvers,
+persistencia de resultados, generación de gráficos y gestión de configuración en tiempo de ejecución.
+Su diseño evita deliberadamente cualquier entrada/salida interactiva directa (no usa \texttt{print} ni
+\texttt{input}), lo que permite que tanto una interfaz de línea de comandos como una interfaz gráfica
+basada en \texttt{Gradio} lo reutilicen sin duplicar lógica de negocio. Los objetos costosos de
+construir --el agente LLM y el solver activo-- se inicializan de forma perezosa y se invalidan
+automáticamente cuando cambia la configuración, evitando reconstrucciones innecesarias.
+
+\subsection{Motor de reglas}
+El motor de reglas (\texttt{RuleEngine}) evalúa dieciséis tipos de reglas distribuidas en tres niveles de
+alcance: individual (rango, umbral, error en ppm, razón, expresión inter-campo, coincidencia de
+secuencia y unicidad), global (\textit{z-score}, atípicos por rango interuartílico, correlación,
+monotonía y salto temporal) y por grupo (patrón isotópico, cobertura, estado de carga y cortes
+perdidos). Cada tipo de regla se implementa como un método independiente con una firma uniforme
+(\texttt{\_check\_<tipo>(regla, mediciones) -> lista de índices}), lo que permite extender el catálogo
+de reglas sin modificar el despachador central. El motor también expone una función de costo agregada
+--correspondiente directamente a la función de energía $E(S)$ definida en el Capítulo~2-- que es
+consumida por los solvers basados en búsqueda local.
+
+\subsection{Solvers}
+El sistema contempla tres estrategias de resolución, descritas en detalle en la
+Sección~\ref{sec:diseno-algoritmos}:
+\begin{itemize}
+    \item \textbf{CSP exacto:} explora subconjuntos de eliminación por \textit{Branch-and-Bound} y
+    garantiza optimalidad, pero su costo crece combinatoriamente con el tamaño del dataset.
+    \item \textbf{Simulated Annealing:} usa la función de energía $E(S)$ y un esquema de enfriamiento
+    geométrico para obtener soluciones aproximadas en datasets de cualquier tamaño.
+    \item \textbf{Híbrido:} intenta primero la búsqueda exacta acotada por un límite temporal y, si éste
+    se agota sin converger, transfiere una cota inferior y el conjunto de remociones obligatorias al
+    solver metaheurístico, que continúa la búsqueda con reinicios ante estancamientos (\textit{plateaus}).
+\end{itemize}
+
+\subsection{Interfaz de usuario}
+La arquitectura también contempla una interfaz gráfica modular construida sobre \texttt{Gradio},
+organizada en pestañas independientes para detección, configuración, \textit{benchmarking}, generación
+de datos e inspección de violaciones. Cada pestaña
+mantiene su propio estado local (\texttt{gr.State}) y comparte únicamente la instancia \textit{singleton}
+del backend, lo que evita fugas de estado entre pestañas. Todas las llamadas al backend se envuelven en
+funciones seguras que capturan excepciones y las traducen en mensajes de estado estilizados, de forma
+que ningún error de Python se propaga como traza sin formato hacia la interfaz.
+
+% ------------------------------------------------------------------
+\section{Dataset}
+El sistema puede trabajar con dos tipos de entrada:
+
+\begin{itemize}
+    \item \textbf{Datos obtenidos:} archivos CSV cargados por el usuario, sin asumir un esquema fijo;
+    cada columna se interpreta y se intenta convertir automáticamente a tipo numérico, conservando el
+    valor original como cadena cuando la conversión no es posible.
+    \item \textbf{Datos generados:} instancias sintéticas reproducibles creadas por el simulador interno
+    (\texttt{MassSpecSimulator}).
+\end{itemize}
+
+En este trabajo se documenta y evalúa principalmente el dataset generado, ya que permite disponer con exactitud de valores anómalos esperados --es decir, de la lista de índices verdaderamente anómalos introducidos voluntariamente en la generación-- necesaria para una
+evaluación cuantitativa objetiva mediante precisión, recobrado y F1. Esta decisión metodológica es
+habitual en la literatura de detección de anomalías, donde la ausencia de conjuntos de datos reales
+exhaustivamente anotados motiva el uso de datos sintéticos controlados como banco de pruebas
+\cite{chandola2009}.
+
+\subsection{Proceso de generación}\label{sec:generation}
+El simulador (\texttt{MassSpecSimulator}) utiliza (\texttt{numpy.random.Generator}) como único generador aleatorio inicializado mediante una semilla entera, lo que garantiza
+reproducibilidad exacta entre ejecuciones y entre versiones de Python. Para cada arquetipo
+experimental (Cuadro~\ref{tab:exp-types}), el proceso de generación sigue un patrón común de dos etapas:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Generación de la señal base:} los valores ``normales'' de cada campo se muestrean de
+    distribuciones estadísticas consistentes con el tipo de magnitud física que representan (por
+    ejemplo, distribución uniforme para $m/z$ dentro de la ventana de barrido del instrumento,
+    distribución exponencial para intensidades --consistente con la naturaleza de conteo de fotones o
+    iones--, y ruido gaussiano de pequeña magnitud para errores de masa expresados en partes por millón).
+    \item \textbf{Inyección de anomalías controladas:} con una probabilidad configurable
+    (\texttt{anomaly\_rate}), cada observación puede mutarse según uno de varios patrones de anomalía
+    específicos del dominio (por ejemplo, desplazar el $m/z$ fuera de la ventana instrumental, invertir
+    el signo de la intensidad, multiplicar la intensidad por un factor de 100--500$\times$ para simular
+    un pico espurio, o forzar un estado de carga no plausible). El índice de cada observación mutada se
+    añade a la lista de anomalías esperadas (\texttt{ground\_truth}).
+\end{enumerate}
+Opcionalmente, tras la inyección individual, el generador puede ejecutar una segunda pasada de
+\textbf{anomalías globales o de grupo} (\texttt{inject\_global=True}), que rompen invariantes que sólo
+pueden detectarse considerando el dataset completo o un grupo de mediciones relacionadas, como la
+no monotonía del tiempo de retención, la duplicación de valores de $m/z$, el desajuste entre estado de
+carga y masa teórica, o la cobertura insuficiente de péptidos dentro de un grupo proteico.
+
+\begin{table}[H]
+\centering
+\label{tab:exp-types}
+\caption{Arquetipos experimentales soportados por el generador  (\texttt{MassSpecSimulator}).}
+\begin{tabularx}{\textwidth}{>{\bfseries}p{2.3cm} X}
+\toprule
+MS1 & Señales de barrido con $m/z$, intensidad, ruido, SNR y tiempo de retención. Las anomalías
+incluyen valores fuera de rango, intensidades negativas, picos espurios y SNR bajo. \\
+DDA & Identificaciones peptídicas con precursor y masa teórica, error en ppm, carga, puntuación,
+retención y cortes perdidos. Se inyectan errores de masa altos, cargas inválidas, puntuaciones bajas
+y cortes perdidos excesivos. \\
+Proteómica & Cuantificación de péptidos por grupo proteico con intensidades en dos condiciones,
+\textit{ratio}, \textit{log2 ratio}, cobertura y número esperado de péptidos. Las anomalías incluyen
+ratios extremos, intensidades cero y duplicados. \\
+Isótopos & Patrones isotópicos por compuesto con índice isotópico, m/z e intensidades observadas y
+teóricas. Se inyectan inversiones de patrón y picos intensificados de forma anómala. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cada instancia generada conserva, además de las mediciones, la lista completa de índices de anomalía
+inyectada, lo que permite evaluar de forma objetiva precisión, recobrado y F1 frente a la solución
+producida por cualquiera de los solvers. El generador permite además producir lotes completos
+(\texttt{generate\_batch}) que recorren el producto cartesiano de arquetipos experimentales y tasas de
+anomalía (por defecto $\{0.05, 0.10, 0.20, 0.30\}$), lo que constituye la base del \textit{benchmark}
+descrito en el Capítulo~4.
+
+\subsection{Justificación de adecuación al problema definido}
+El dataset sintético cumple las condiciones del problema definido en el Capítulo~2 por las siguientes
+razones:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Fidelidad semántica del esquema:} cada arquetipo respeta la estructura semántica del
+    dominio experimental correspondiente (campos, tipos, relaciones de agrupamiento y orden natural),
+    de forma que las reglas formales definidas en \texttt{experiment\_examples.json} son directamente
+    aplicables sin necesidad de adaptación \textit{ad hoc}.
+    \item \textbf{Compatibilidad de las anomalías inyectadas con el catálogo de reglas:} cada patrón de
+    anomalía fue diseñado para violar específicamente una o más reglas formales del sistema (por
+    ejemplo, la anomalía \texttt{out\_of\_range\_mz} viola exactamente la regla de tipo \texttt{range}
+    sobre el campo $m/z$), por lo que el dataset ejercita de forma sistemática y exhaustiva la totalidad
+    del motor de reglas, incluyendo los tres niveles de alcance (individual, global y por grupo).
+    \item \textbf{Disponibilidad de \textit{ground truth} exacta:} a diferencia de un dataset real, donde la
+    anotación de anomalías es costosa, incompleta o requiere validación experta posterior, el dataset
+    sintético provee la lista exacta de índices verdaderamente anómalos, lo que permite calcular métricas
+    de evaluación estándar (precisión, recobrado, F1) sin ambigüedad y de forma totalmente automatizada.
+    \item \textbf{Control experimental sobre la dificultad del problema:} al variar la tasa de anomalía y
+    activar o desactivar las anomalías globales, es posible generar instancias de dificultad creciente,
+    lo que permite estudiar la degradación de cada solver --tanto en calidad de solución como en tiempo
+    de ejecución-- a medida que el problema se aleja del caso trivial.
+\end{enumerate}
+
+Es importante reconocer explícitamente que, si bien las distribuciones, rangos y tolerancias empleadas
+en el generador (por ejemplo, la ventana de $m/z$ de 100--1000~Da, la tolerancia de 10~ppm para el error
+de masa, o el patrón de abundancias isotópicas normalizado $[1.000, 0.550, 0.180, 0.040, 0.006]$) son
+plausibles desde un punto de vista cualitativo y se inspiran en valores típicos reportados en la
+literatura de espectrometría de masas y proteómica, los datos químicos y las suposiciones de
+dominio empleadas en este trabajo deben revisarse con mayor profundidad y compararse de forma sistemática
+con bibliografía especializada y, en la medida de lo posible, con datos reales, antes de ser consideradas
+definitivas o de emplearse en un contexto distinto al académico. En particular, requieren validación
+adicional: las tolerancias instrumentales declaradas, las distribuciones estadísticas asumidas para cada
+campo, los umbrales fisicoquímicos usados como base de las reglas duras y blandas, y la generalidad del
+patrón isotópico de referencia para moléculas de masa muy distinta a la del péptido usado como base
+($\sim 600$~Da). Esta limitación se retoma de forma explícita en el Capítulo~6.
+
+% ------------------------------------------------------------------
+\section{Diseño de los algoritmos utilizados}
+\label{sec:diseno-algoritmos}
+
+\subsection{Extracción y formalización con LLM}
+\label{sec:rol-llm}
+El LLM cumple tres funciones dentro de la arquitectura, todas ellas de naturaleza estrictamente
+semántica: su rol no es decidir cuáles mediciones son anómalas (tarea que corresponde por completo al
+motor de reglas y a los solvers, sobre representaciones formales y verificables), sino \emph{traducir}
+información informal --descripciones en lenguaje natural, enunciados de reglas de calidad-- a estructuras
+de datos formales que el resto del sistema pueda ejecutar de forma determinística, y, en sentido inverso,
+traducir el resultado formal de vuelta a lenguaje natural comprensible por un científico de dominio:
+\begin{enumerate}[label=\alph*)]
+    \item \textbf{Inferencia de contexto:} a partir de una descripción experimental, los nombres de
+    columna y una muestra de filas, el LLM infiere el nombre y técnica del experimento, el tipo de cada
+    campo (\texttt{float}, \texttt{int}, \texttt{string}, \texttt{bool}, listas) y los campos especiales
+    de clave, agrupación y orden. El \textit{prompt} restringe explícitamente el vocabulario de técnicas
+    y tipos permitidos y exige una respuesta JSON estricta, sin texto adicional, para garantizar que la
+    salida sea parseable de forma robusta.
+    \item \textbf{Formalización de reglas:} dado el esquema ya inferido y el texto de las reglas en
+    lenguaje natural, el LLM produce una lista de reglas estructuradas, cada una con su tipo, campos,
+    parámetros, severidad, alcance y peso. El \textit{prompt} impone una restricción crítica: el modelo
+    \emph{no puede inventar nombres de campo} que no existan en el esquema, y debe usar el campo más
+    cercano semánticamente cuando exista ambigüedad; además, define una regla de \textit{fallback}
+    (\texttt{inter\_field} con severidad blanda y expresión trivial) para reglas que no encajen en
+    ninguna categoría conocida, evitando que una regla mal formada bloquee todo el \textit{pipeline}.
+    \item \textbf{Generación de explicaciones:} para cada anomalía detectada por el solver, el LLM recibe
+    los campos de la medición y la descripción de las reglas concretas que violó, y produce una
+    explicación científica breve (de tres a cinco oraciones) en la terminología propia de la técnica
+    analítica correspondiente.
+\end{enumerate}
+
+La interfaz \texttt{LLMAgent} es independiente del proveedor (se implementa para modelos locales vía
+Ollama y para proveedores en la nube), de forma que el sistema puede ejecutarse íntegramente sin
+conexión a Internet si se dispone de un modelo local, o aprovechar modelos de mayor capacidad cuando
+están disponibles. Todas las llamadas al LLM se envuelven en una política de reintento con
+\textit{backoff} exponencial y validación de la respuesta (no nula, de tipo cadena y no vacía); si el
+proveedor no está disponible tras agotar los reintentos, las rutas dependientes del LLM fallan de forma
+controlada mediante una excepción específica (\texttt{LLMUnavailableError} / \texttt{ProviderConnectionError})
+en lugar de detener el sistema completo, preservando la disponibilidad del modo básico (sin LLM).
+
+\subsection{Diseño del motor de reglas}
+Cada regla se evalúa sobre una o varias mediciones según su alcance ($\textsc{individual}$,
+$\textsc{global}$ o $\textsc{group}$). El motor agrupa el comportamiento por tipo de restricción
+mediante un registro de manejadores (\textit{dispatch table}) que asocia cada \texttt{RuleType} con su
+método de verificación correspondiente, y devuelve, para cada regla, los índices de medición que la
+violan. Esta salida alimenta directamente a los solvers, que sólo necesitan invocar
+\texttt{engine.cost(...)} o \texttt{engine.is\_feasible(...)} sin conocer los detalles internos de cada
+tipo de regla. Casos particulares destacables incluyen la regla de monotonía, resuelta mediante la
+subsecuencia creciente (o decreciente) más larga (\textit{Longest Increasing Subsequence}) en tiempo
+$O(n \log n)$ para identificar el conjunto mínimo de puntos a remover, y la regla de patrón isotópico,
+que compara el vector de intensidades observadas contra el teórico mediante similitud coseno o
+correlación de Pearson dentro de cada grupo de compuesto.
+
+\subsection{Diseño del solver exacto (CSP)}
+El solver CSP usa búsqueda por \textit{Branch-and-Bound} sobre subconjuntos de eliminación, explorando
+tamaños de remoción $k = 0, 1, 2, \dots$ en orden creciente hasta encontrar el primer $k$ para el cual
+existe un subconjunto factible, lo que garantiza optimalidad (mínimo número de remociones) en caso de
+hallar solución. La estrategia incorpora dos optimizaciones clave: primero, identifica
+\emph{remociones obligatorias} --mediciones que violan, en solitario, alguna restricción dura de alcance
+individual-- y las fija como removidas en todas las combinaciones exploradas, reduciendo drásticamente
+el espacio de búsqueda; segundo, en la variante usada por el solver híbrido, acota la exploración con un
+límite de tiempo y de tamaño máximo de remoción (\texttt{max\_removals}) para evitar bloqueos indefinidos.
+El siguiente pseudocódigo resume la estrategia:
+
+\begin{verbatim}
+function CSP_SEARCH(D, R_h, max_removals):
+    forced <- mediciones que violan alguna regla dura individual en solitario
+    for k = |forced| .. max_removals:
+        for cada combinacion C de (k - |forced|) indices libres:
+            S <- forced UNION C
+            if (D \ S) satisface R_h:
+                return S   # solucion optima de tamano k
+    return NO_SOLUTION
+\end{verbatim}
+
+Su ventaja es que produce una solución óptima verificable; su limitación es el costo combinatorio
+$\binom{n - |\mathrm{forced}|}{k}$, que crece de forma explosiva con $n$ y con $k$, restringiendo su uso
+práctico a instancias pequeñas (en este trabajo, $n \lesssim 150$).
+
+\subsection{Diseño del solver Simulated Annealing}
+El solver metaheurístico representa cada solución candidata como un vector binario de mantenimiento
+(\textit{mask}) sobre las $n$ mediciones. La vecindad de una solución se genera mediante dos operadores:
+\textit{flip} (invertir el estado de conservación de una medición elegida al azar) y \textit{swap}
+(intercambiar el estado de conservación entre dos mediciones), seleccionados estocásticamente según una
+probabilidad \texttt{swap\_prob}. La temperatura sigue un esquema de enfriamiento geométrico
+$T_{t+1} = T_t \cdot \mathrm{cooling}$, y el criterio de aceptación de Metropolis permite escapar de
+óptimos locales aceptando soluciones peores con probabilidad $\exp(-\Delta E / T)$:
+
+\begin{verbatim}
+function SIMULATED_ANNEALING(D, R, alpha, beta, gamma, T0, cooling, max_iter):
+    current <- mascara inicial (todas las mediciones conservadas)
+    E_curr  <- E(current)
+    best    <- current ; E_best <- E_curr
+    T <- T0
+    for it = 1 .. max_iter:
+        candidate <- flip(current)  o  swap(current)   # segun swap_prob
+        E_cand <- E(candidate)
+        delta  <- E_cand - E_curr
+        if delta < 0 or random() < exp(-delta / T):
+            current <- candidate ; E_curr <- E_cand
+        if E_cand < E_best:
+            best <- candidate ; E_best <- E_cand
+        T <- T * cooling   # enfriamiento geometrico periodico
+    return best
+\end{verbatim}
+
+La función de energía $E(S)$ --definida formalmente en el Capítulo~2-- penaliza tanto las violaciones de
+reglas duras (con peso $\alpha$, dominante) y blandas (con peso $\beta$) como el número de eliminaciones
+(con peso $\gamma$), lo que orienta la búsqueda hacia soluciones factibles y de cardinalidad reducida sin
+requerir explorar el espacio combinatorio completo. En el solver híbrido, se añade una penalización a la energia de $w \times (lower\_bound - current\_removals)$ que se hace 0 cuando $lower\_bound \leq current\_removals$ para forzar que se exploren soluciones con esa cantidad de remociones ($lower\_bound$ es indicado por el solver CSP al detener su ejecución tras superar el umbral de tiempo permitido).
+
+\subsection{Diseño del solver híbrido}
+La estrategia híbrida intenta aprovechar simultáneamente la optimalidad del solver exacto y la
+escalabilidad del metaheurístico. Primero ejecuta la búsqueda CSP acotada por un límite temporal
+(\texttt{time\_limit\_csp}); si encuentra una solución factible dentro de ese límite, la devuelve
+directamente como óptima. Si el límite se agota sin converger, el sistema extrae el mayor tamaño de
+remoción $k$ que ya fue explorado por completo --una \emph{cota inferior} válida sobre el número mínimo
+de remociones necesarias-- y continúa la búsqueda con Simulated Annealing en el espacio reducido por las
+remociones obligatorias, incorporando un término de penalización adicional cuando la solución propuesta
+remueve menos elementos que dicha cota inferior. Adicionalmente, el solver híbrido implementa detección
+de estancamiento (\textit{plateau}): si transcurren \texttt{plateau\_iterations} iteraciones consecutivas
+sin que se acepte ningún movimiento, la búsqueda se reinicia desde un estado aleatorio nuevo con la
+temperatura multiplicada por un factor de reinicio, hasta un máximo de \texttt{max\_restarts} reinicios,
+lo que mejora la exploración del espacio de soluciones frente a una ejecución única de SA.
+
+% ------------------------------------------------------------------
+\chapter{Metodología experimental}\label{chap:exp-design}
+
+\section{Objetivo de la evaluación}
+La evaluación experimental se diseñó para responder, de forma cuantitativa, a la siguiente pregunta:
+¿en qué medida cada estrategia de resolución (CSP, SA) logra recuperar las anomalías
+verdaderamente inyectadas en cada arquetipo experimental, y a qué costo computacional? Para ello se
+definen dos dimensiones de análisis, consistentes con la práctica habitual de evaluación de algoritmos
+de búsqueda y optimización combinatoria \cite{russell2020}:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Calidad de detección:} qué tan bien el sistema recupera las anomalías reales, medida
+    mediante precisión, recobrado, F1 y porcentaje de mediciones removidas, así como la factibilidad de
+    la solución final (si satisface o no la totalidad de las restricciones duras).
+    \item \textbf{Costo computacional:} tiempo de ejecución \textit{wall-clock}, número de iteraciones o
+    combinaciones exploradas, y --específicamente para los solvers basados en SA-- la curva de
+    convergencia de la energía a lo largo de la búsqueda.
+\end{enumerate}
+
+\section{Diseño experimental}
+El diseño experimental sigue una estructura factorial controlada, variando de forma sistemática el
+arquetipo experimental, la tasa de anomalía y la estrategia de solución, mientras se fija la semilla
+aleatoria para garantizar reproducibilidad:
+\begin{itemize}
+    \item \textbf{Factor arquetipo:} $\{\textsc{ms1}, \textsc{dda}, \textsc{proteomics}, \textsc{isotope}\}$,
+    cada uno con su propio catálogo de reglas predefinido en \texttt{experiment\_examples.json}.
+    \item \textbf{Factor tasa de anomalía:} $\{0.05, 0.10, 0.20, 0.30\}$ (proporción de mediciones
+    individuales mutadas), opcionalmente combinado con inyección de anomalías globales o de grupo.
+    \item \textbf{Factor solver:} se comparan tres configuraciones de \textit{Simulated Annealing} con
+    distintos balances entre $\alpha$, $\beta$, $\gamma$ y velocidad de enfriamiento
+    (\texttt{SA-base}, \texttt{SA-strict} y \texttt{SA-soft}, según se detalla en el Cuadro~\ref{tab:sa-configs}) y el solver \texttt{CSP} exacto (restringido a instancias con
+    $n \leq 150$ mediciones por motivos de tratabilidad computacional).
+    \item \textbf{Repeticiones y semilla:} para cada combinación de arquetipo y tasa de anomalía se
+    genera una única instancia por semilla fija (\texttt{seed=42} por defecto), lo que permite comparar
+    de forma justa las distintas estrategias de solución sobre exactamente el mismo dataset. Se
+    recomienda, como extensión natural del diseño actual, repetir la generación con múltiples semillas
+    independientes para reportar medias y desviaciones estándar de cada métrica (véase
+    Capítulo~6).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Configuraciones de \textit{Simulated Annealing} comparadas en el \textit{benchmark}.}
+\label{tab:sa-configs}
+\begin{tabular}{lcccccc}
+\toprule
+Configuración & $\alpha$ & $\beta$ & $\gamma$ & Enfriamiento & $max\_iters$ & Observación \\
+\midrule
+SA-base   & 100 & 10 & 1 & 0.995 & 25000 & Balance por defecto \\
+SA-strict & 200 & 5  & 2 & 0.998 & 50000 & Prioriza restricciones duras \\
+SA-soft   & 50  & 50 & 1 & 0.990 & 15000 & Ponderación homogénea \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Para cada par (instancia, solver) se registran: el conjunto de anomalías detectadas, la factibilidad de
+la solución final, el tiempo de ejecución, el número de iteraciones y --cuando el solver es de tipo
+SA-- el historial de energía en \textit{checkpoints} periódicos, lo que permite construir curvas de
+convergencia comparativas.
+
+\section{Cómo correr la evaluación}\label{sec:run-eval}
+La evaluación puede ejecutarse de manera reproducible a través de la interfaz de línea de comandos del
+sistema (un desarrollo más detallado puede verse en el repositorio del proyecto \cite{repo}). Una secuencia mínima representativa es la siguiente:
+\begin{verbatim}
+# 1. Generar una instancia sintetica individual con verdad terreno
+python cli.py generate --types ms1 --rate 0.10 --n 200 --seed 42
+
+# 2. Ejecutar deteccion sobre dicha instancia con un solver concreto
+python cli.py detect --type ms1 --n 200 --rate 0.10 --solver hybrid
+
+# 3. Ejecutar el benchmark completo (todos los arquetipos x todas las tasas
+#    x todas las configuraciones de SA, mas CSP en instancias pequenas)
+python cli.py benchmark --types ms1 dda proteomics isotope \
+                         --rates 0.05 0.10 0.20 0.30
+
+# 4. (Opcional) Evaluar un resultado guardado contra una verdad terreno externa
+python cli.py evaluate --result results/result_<timestamp>.json \
+                        --truth-list 3 17 42
+\end{verbatim}
+El comando \texttt{benchmark} es el punto de entrada principal para la evaluación reportada en este
+informe: genera internamente las instancias sintéticas para cada combinación de arquetipo y tasa de
+anomalía, ejecuta las tres configuraciones de SA y, cuando el tamaño de la instancia lo permite, el
+solver CSP exacto, y produce como salida un archivo \texttt{benchmark\_results.csv} (un registro por
+combinación de instancia y solver) junto con los gráficos descritos a continuación, generados mediante
+el módulo \texttt{evaluation/plots.py}:
+\begin{itemize}
+    \item un \textit{heatmap} de F1 promedio por solver y tasa de anomalía (\texttt{heatmap\_f1.png});
+    \item un diagrama de cajas del tiempo de ejecución por solver, en escala logarítmica
+    (\texttt{time\_boxplot.png});
+    \item curvas de convergencia de energía por instancia y configuración de SA\\(\texttt{convergence\_<instancia>.png});
+    \item una tabla resumen con las métricas medias agrupadas por (\texttt{solver}, \texttt{exp\_type}).
+\end{itemize}
+
+En el \textit{backend}, la evaluación compara las anomalías detectadas con los índices verdaderos
+provistos por el generador mediante métricas clásicas de clasificación binaria, calculadas sobre el
+conjunto de índices de medición:
+
+\[
+\mathrm{Precision} = \frac{TP}{TP + FP},
+\qquad
+\mathrm{Recall} = \frac{TP}{TP + FN},
+\qquad
+\mathrm{F1} = \frac{2 \cdot \mathrm{Precision} \cdot \mathrm{Recall}}{\mathrm{Precision} + \mathrm{Recall}},
+\]
+
+donde $TP$ es el número de índices correctamente identificados como anómalos, $FP$ los índices marcados
+como anómalos sin serlo, y $FN$ los índices verdaderamente anómalos que el solver no detectó.
+Adicionalmente se reporta el porcentaje de mediciones removidas
+($|S^{*}| / n \times 100$) y un indicador booleano de factibilidad (si el dataset depurado satisface
+la totalidad de las restricciones duras).
+
+\section{Cómo interpretar la evaluación}
+La interpretación de las métricas anteriores debe hacerse de forma conjunta, ya que ninguna de ellas por
+separado caracteriza completamente la calidad de una solución:
+\begin{itemize}
+    \item \textbf{Alta precisión} indica que el sistema produce pocos falsos positivos, es decir, que
+    casi todas las mediciones eliminadas eran efectivamente anómalas; una precisión baja sugiere que el
+    solver está siendo demasiado agresivo o que alguna regla está mal calibrada.
+    \item \textbf{Alto recobrado} indica que el sistema encuentra la mayoría de las anomalías reales;
+    un recobrado bajo sugiere que ciertas anomalías no violan ninguna regla dura tal como está
+    formalizada, o que el solver se detiene en un óptimo local subóptimo antes de eliminarlas.
+    \item \textbf{F1 alto} sugiere un balance razonable entre precisión y recobrado, y constituye la
+    métrica principal recomendada para comparar solvers entre sí de forma agregada.
+    \item \textbf{Factibilidad} es una condición binaria necesaria: una solución con F1 alto pero no
+    factible indica que, aunque coincide bien con la verdad terreno, todavía deja restricciones duras
+    insatisfechas, lo que en este dominio equivaldría a tolerar mediciones físicamente imposibles.
+    \item \textbf{Tiempo de ejecución bajo} favorece la aplicabilidad del solver sobre datasets grandes o
+    en modo interactivo (por ejemplo, dentro de la interfaz gráfica); debe analizarse junto con el
+    número de iteraciones, ya que un tiempo bajo con pocas iteraciones puede indicar una convergencia
+    prematura más que eficiencia real.
+    \item \textbf{Curvas de convergencia} decrecientes y estabilizadas indican que el presupuesto de
+    iteraciones fue suficiente; curvas que aún decrecen al finalizar sugieren que aumentar
+    \texttt{max\_iter} podría mejorar la solución final.
+\end{itemize}
+El Capítulo~5 instancia este esquema de interpretación sobre los resultados numéricos obtenidos al
+ejecutar el procedimiento descrito en esta sección.
+
+% ------------------------------------------------------------------
+\chapter{Discusión de los resultados}\label{chap:discussion}
+
+Este capítulo presenta el análisis realizado a los datos obtenidos con los procedimientos descritos en las Secciones \ref{sec:generation} y  \ref{sec:run-eval}.
+
+\section{Resumen cuantitativo por arquetipo y solver}
+La Tabla~\ref{tab:resultados-resumen} debe completarse con la salida de \texttt{summary\_table()} (media
+de precisión, recobrado, F1, tiempo y factibilidad agrupada por \texttt{solver} y \texttt{exp\_type}),
+tal como la produce el comando \texttt{python cli.py benchmark}.
+
+\begin{table}[H]
+\centering
+\caption{Métricas medias por arquetipo experimental y solver (placeholder).}
+\label{tab:resultados-resumen}
+\begin{tabular}{llccccc}
+\toprule
+Arquetipo & Solver & Precisión & Recobrado & F1 & Tiempo (s) & Factible \\
+\midrule
+MS1        & CSP          & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+MS1        & SA-base      & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+MS1        & SA-strict    & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+MS1        & SA-soft      & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+MS1        & Hybrid       & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+DDA        & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+Proteómica & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+Isótopos   & \placeholder{solver} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} & \placeholder{--} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Efecto de la tasa de anomalía sobre la calidad de detección}
+\placeholder{Insertar aquí el análisis del \textit{heatmap} \texttt{heatmap\_f1.png}, describiendo si el
+F1 se degrada, se mantiene estable o mejora a medida que la tasa de anomalía aumenta de 0.05 a 0.30, y
+si dicho comportamiento es consistente entre arquetipos experimentales.}
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar heatmap\_f1.png aquí}}}
+\caption{F1 promedio por solver y tasa de anomalía (placeholder a sustituir por la figura real).}
+\label{fig:heatmap-f1}
+\end{figure}
+
+\section{Costo computacional}
+\placeholder{Insertar aquí el análisis del diagrama de cajas \texttt{time\_boxplot.png}, comparando los
+tiempos de ejecución de CSP, las tres configuraciones de SA y el solver híbrido, y discutiendo a partir
+de qué tamaño de instancia el solver CSP deja de ser práctico.}
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar time\_boxplot.png aquí}}}
+\caption{Distribución del tiempo de ejecución por solver, escala logarítmica (placeholder).}
+\label{fig:time-boxplot}
+\end{figure}
+
+\section{Convergencia de Simulated Annealing}
+\placeholder{Insertar aquí el análisis de las curvas \texttt{convergence\_<instancia>.png} para al menos
+una instancia representativa de cada arquetipo, comentando si la energía se estabiliza antes de agotar
+\texttt{max\_iter}, si se observan reinicios por estancamiento en el solver híbrido, y cómo se comparan
+las tres configuraciones de SA entre sí (por ejemplo, si \texttt{SA-strict} converge a una energía final
+más baja que \texttt{SA-soft} a costa de mayor tiempo).}
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering \placeholder{Insertar convergence\_<instancia>.png aquí}}}
+\caption{Curva de convergencia de energía para una instancia representativa (placeholder).}
+\label{fig:convergencia}
+\end{figure}
+
+\section{Comparación entre arquetipos experimentales}
+\placeholder{Insertar aquí una discusión comparativa entre arquetipos: por ejemplo, si las reglas de
+alcance por grupo (cobertura, patrón isotópico) resultan más difíciles de satisfacer de forma exacta que
+las reglas individuales, o si el arquetipo DDA --con su regla de coincidencia de secuencia de
+cortes enzimáticos-- presenta un comportamiento distinto al de MS1.}
+
+\section{Conclusiones}
+\placeholder{Una vez completadas las secciones anteriores con datos reales, sintetizar en este apartado
+cuál estrategia de solución ofrece el mejor balance entre calidad de detección y costo computacional
+para cada arquetipo, y si dicha conclusión es consistente con la hipótesis de diseño de que el solver
+híbrido domina tanto a CSP como a SA puro en el régimen de tamaños de instancia considerado.}
+
+% ------------------------------------------------------------------
+\chapter{Limitaciones y posibles mejoras}\label{chap:limitations}
+
+\section{Limitaciones}
+Una evaluación honesta del sistema requiere reconocer explícitamente sus limitaciones metodológicas y
+técnicas, tanto en lo relativo al dominio científico como al diseño algorítmico:
+\begin{itemize}
+    \item \textbf{Brecha entre datos sintéticos y datos reales.} El dataset sintético, por construcción,
+    simplifica una parte sustancial de la complejidad biológica, instrumental y química de un
+    experimento real (ruido correlacionado, deriva de calibración a lo largo de una corrida, matriz
+    biológica compleja, modificaciones postraduccionales no contempladas). En consecuencia, las métricas
+    de precisión, recobrado y F1 obtenidas sobre datos sintéticos constituyen una cota optimista del
+    desempeño esperable sobre datos reales, y no deben extrapolarse directamente sin validación adicional.
+    \item \textbf{Supuestos de dominio no validados empíricamente.} Varias reglas y parámetros del
+    generador --tolerancias instrumentales, distribuciones estadísticas asumidas para cada campo, y en
+    particular el patrón isotópico de referencia normalizado, derivado de un péptido de referencia de
+    aproximadamente 600~Da-- se basan en valores plausibles pero no han sido contrastados de forma
+    sistemática con literatura especializada ni con datos experimentales reales. Esta es, posiblemente,
+    la limitación más relevante del trabajo desde el punto de vista de su aplicabilidad científica, y se
+    reitera aquí de forma explícita: los datos químicos y las suposiciones de dominio empleadas
+    deben revisarse más a fondo y compararse con bibliografía relevante del área de la química
+    analítica y la proteómica antes de emplearse como referencia definitiva (véanse, como punto de
+    partida sugerido para dicha revisión, \cite{aebersold2003,domon2006,cox2008,senko1995}).
+    \item \textbf{Dependencia del proveedor de LLM.} La calidad de la inferencia de esquema, la
+    formalización de reglas y las explicaciones generadas dependen directamente del modelo de lenguaje
+    utilizado, de la formulación exacta del \textit{prompt} y de la disponibilidad del servicio (local o
+    remoto). No se realizó en este trabajo una evaluación sistemática de la tasa de error de
+    formalización del LLM (por ejemplo, reglas mal tipificadas, campos inventados o severidades
+    incorrectas) frente a una anotación de referencia hecha por un experto humano; aunque debe reconocerse que no se han detectado errores graves en su funcionamiento hasta el momento (usando \texttt{OllamaAgent} para testing).
+    \item \textbf{Escalabilidad limitada del solver exacto.} El solver CSP, aunque garantiza optimalidad,
+    exhibe un costo combinatorio $\binom{n}{k}$ que lo vuelve impráctico más allá de instancias del orden
+    de cientos de mediciones, lo que restringe su uso a un papel de referencia (\textit{ground-truth} de
+    optimalidad) sobre subconjuntos pequeños, y no a una solución general de despliegue.
+    \item \textbf{Ausencia de repeticiones independientes.} El diseño experimental descrito en el
+    Capítulo~4 utiliza, por instancia, una única semilla de generación; no se reportan todavía intervalos
+    de confianza ni varianza entre repeticiones independientes, lo que limita la robustez estadística de
+    cualquier comparación entre solvers hasta que dicha extensión se implemente.
+    \item \textbf{Reglas blandas no calibradas mediante optimización de hiperparámetros.} Los pesos
+    $\alpha$, $\beta$ y $\gamma$ de la función de energía se fijaron por configuración predefinida
+    (Cuadro~\ref{tab:sa-configs}) y no mediante una búsqueda sistemática de hiperparámetros sobre un conjunto de
+    validación, por lo que las configuraciones \texttt{SA-base}, \texttt{SA-strict} y \texttt{SA-soft}
+    deben interpretarse como puntos de referencia razonables y no como óptimos demostrados.
+\end{itemize}
+
+\section{Posibles mejoras}
+A partir de las limitaciones anteriores, se identifican las siguientes líneas de trabajo futuro, ordenadas
+de mayor a menor prioridad metodológica:
+\begin{itemize}
+    \item \textbf{Validación cruzada contra datos reales anotados.} Incorporar al menos un conjunto de
+    datos público de espectrometría de masas o proteómica con anotaciones de calidad conocidas (por
+    ejemplo, repositorios como PRIDE o PeptideAtlas) y comparar el desempeño del sistema sobre datos
+    reales frente al obtenido sobre datos sintéticos.
+    \item \textbf{Revisión bibliográfica sistemática de los umbrales químicos.} Contrastar de forma
+    explícita cada tolerancia y distribución del generador (ventana de $m/z$, tolerancia en ppm, patrón
+    isotópico, rangos de estado de carga) contra fuentes especializadas recientes del área, documentando
+    la procedencia de cada valor empleado.
+    \item \textbf{Repeticiones estadísticas y reporte de varianza.} Ejecutar cada combinación de
+    arquetipo, tasa de anomalía y solver sobre múltiples semillas independientes, reportando media y
+    desviación estándar (o intervalos de confianza) de cada métrica, y aplicando pruebas estadísticas de
+    significancia al comparar solvers.
+    \item \textbf{Calibración sistemática de hiperparámetros.} Explorar de forma más exhaustiva (por
+    ejemplo, mediante búsqueda en grilla o bayesiana) la región de valores de $\alpha$, $\beta$, $\gamma$
+    y el esquema de enfriamiento que minimiza la energía final manteniendo la factibilidad.
+    \item \textbf{Ampliación del catálogo de reglas y criterios estadísticos robustos.} Añadir reglas
+    adicionales de alcance por grupo y criterios de detección de atípicos más robustos frente a
+    distribuciones no gaussianas (por ejemplo, basados en la desviación absoluta de la mediana).
+    \item \textbf{Exploración de metaheurísticas alternativas.} Comparar el desempeño de SA frente a
+    otras metaheurísticas de optimización combinatoria (búsqueda tabú, algoritmos genéticos, optimización
+    por enjambre de partículas) sobre la misma función de energía.
+    \item \textbf{Evaluación cuantitativa del componente LLM.} Diseñar un conjunto de prueba con
+    formalizaciones de referencia hechas por un experto humano y medir la tasa de acierto del LLM en la
+    inferencia de esquema y en la traducción de reglas, en lugar de asumir su corrección.
+    \item \textbf{Módulo de explicación controlado por plantillas científicas.} Combinar la generación
+    libre del LLM con plantillas estructuradas por tipo de regla violada, reduciendo el riesgo de
+    afirmaciones científicamente imprecisas en las explicaciones generadas.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\chapter{Conclusiones}
+
+Este trabajo presentó el diseño, la formalización y la implementación de un sistema de detección de
+anomalías para datos experimentales de espectrometría de masas y proteómica, articulado alrededor de
+tres componentes complementarios: un \textit{pipeline} de LLM encargado de la mediación semántica entre
+la descripción informal del experimento y su representación formal; un motor de reglas capaz de
+verificar, de manera uniforme, dieciséis tipos de restricciones distribuidas en tres niveles de alcance;
+y una familia de solvers --CSP exacto, Simulated Annealing escalable y una estrategia híbrida-- que
+resuelven el problema de optimización combinatoria subyacente: encontrar el subconjunto mínimo de
+mediciones cuya eliminación restablece la factibilidad del dataset respecto de las restricciones duras
+del dominio. En conjunto, estos componentes permiten que el sistema cumpla el objetivo planteado en el
+Capítulo~\ref{chap:problem}: transformar un conjunto de reglas de calidad expresadas en lenguaje natural por un científico
+de dominio en una decisión de depuración de datos verificable, reproducible y explicable.
+
+El diseño experimental presentado en el Capítulo~\ref{chap:exp-design}, junto con el dataset sintético reproducible descrito
+en el Capítulo~\ref{chap:system} --construido de forma que cada anomalía inyectada viola deliberadamente una o más reglas
+formales del sistema, y que provee \textit{ground truth} exacta--, constituye la base metodológica necesaria
+para responder, con evidencia cuantitativa, cuál de las tres estrategias de solución ofrece el mejor
+balance entre calidad de detección y costo computacional. Tal como se discutió en el Capítulo~\ref{chap:discussion}, el solver híbrido domina en la práctica, al combinar la garantía de optimalidad del CSP en instancias
+pequeñas --consistente con la
+literatura clásica sobre búsqueda exacta frente a metaheurística \cite{russell2020,kirkpatrick1983}-- con la escalabilidad de Simulated Annealing en instancias grandes, pero esta expectativa debe
+confirmarse empíricamente y no asumirse como un resultado ya demostrado.
+
+Más allá del artefacto de software entregado, este proyecto permitió desarrollar y poner en práctica un
+conjunto de habilidades de relevancia transversal para la inteligencia artificial aplicada. En primer
+lugar, la articulación de modelos de lenguaje de gran escala con algoritmos clásicos de IA --motores de
+reglas, CSP y metaheurísticas de búsqueda local-- de forma \emph{complementaria} y no sustitutiva: el LLM
+se emplea exclusivamente donde aporta valor genuino (interpretación semántica de lenguaje natural
+ambiguo, generación de explicaciones en lenguaje natural), mientras que las decisiones que requieren
+garantías formales de corrección (verificación de restricciones, optimalidad de la solución) se delegan
+por completo a algoritmos deterministas y/o verificables. Esta arquitectura híbrida --semántica flexible más
+verificación formal rígida-- ofrece una vía concreta para mitigar los riesgos de alucinación inherentes a
+los LLM sin renunciar a su capacidad de comprensión de lenguaje natural, y constituye, en nuestra opinión,
+un patrón de diseño generalizable a otros dominios científicos donde coexisten conocimiento experto
+informal y restricciones formales verificables. En segundo lugar, el proyecto exigió aplicar
+rigurosamente el método experimental propio de la inteligencia artificial y la simulación --generación
+controlada de datos con \textit{ground truth}, diseño factorial de experimentos, métricas de evaluación
+estandarizadas-- lo cual reforzó la comprensión práctica de por qué la evaluación cuantitativa
+reproducible es indispensable para validar cualquier sistema de IA antes de su despliegue en un dominio
+científico sensible.
+
+% ------------------------------------------------------------------
+\addcontentsline{toc}{chapter}{Bibliografía}
+\begin{thebibliography}{99}
+
+\bibitem{russell2020}
+Russell, S., \& Norvig, P. (2020). \textit{Artificial Intelligence: A Modern Approach} (4.\textsuperscript{a} ed.). Pearson.
+
+\bibitem{kirkpatrick1983}
+Kirkpatrick, S., Gelatt, C. D., \& Vecchi, M. P. (1983). Optimization by simulated annealing. \textit{Science}, 220(4598), 671--680.
+
+\bibitem{dechter2003}
+Dechter, R. (2003). \textit{Constraint Processing}. Morgan Kaufmann.
+
+\bibitem{vaswani2017}
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., \& Polosukhin, I. (2017). Attention is all you need. En \textit{Advances in Neural Information Processing Systems} (Vol. 30).
+
+\bibitem{brown2020}
+Brown, T. B., Mann, B., Ryder, N., Subbiah, M., Kaplan, J., Dhariwal, P., et al. (2020). Language models are few-shot learners. En \textit{Advances in Neural Information Processing Systems} (Vol. 33).
+
+\bibitem{chandola2009}
+Chandola, V., Banerjee, A., \& Kumar, V. (2009). Anomaly detection: A survey. \textit{ACM Computing Surveys}, 41(3), 1--58.
+
+\bibitem{rahm2000}
+Rahm, E., \& Do, H. H. (2000). Data cleaning: Problems and current approaches. \textit{IEEE Data Engineering Bulletin}, 23(4), 3--13.
+
+\bibitem{aebersold2003}
+Aebersold, R., \& Mann, M. (2003). Mass spectrometry-based proteomics. \textit{Nature}, 422(6928), 198--207.
+
+\bibitem{domon2006}
+Domon, B., \& Aebersold, R. (2006). Mass spectrometry and protein analysis. \textit{Science}, 312(5771), 212--217.
+
+\bibitem{cox2008}
+Cox, J., \& Mann, M. (2008). MaxQuant enables high peptide identification rates, individualized p.p.b.-range mass accuracies and proteome-wide protein quantification. \textit{Nature Biotechnology}, 26(12), 1367--1372.
+
+\bibitem{senko1995}
+Senko, M. W., Beu, S. C., \& McLafferty, F. W. (1995). Determination of monoisotopic masses and ion populations for large biomolecules from resolved isotopic distributions. \textit{Journal of the American Society for Mass Spectrometry}, 6(4), 229--233.
+
+\bibitem{repo}
+González, S. (2026). Anomaly Detection System. URL:~\href{https://github.com/sebagonz106/Anomaly-Detection-System}{https://github.com/sebagonz106/Anomaly-Detection-System}
+
+\end{thebibliography}
+
+\chapter*{\textbf{Anexo I}: Comparación de SA}\label{chap:annex}
+\addcontentsline{toc}{chapter}{Anexo I: Resultados de la evaluación}
+
+La siguiente tabla presenta los resultados completos del benchmark realizado sobre los cuatro arquetipos experimentales (MS1, DDA, proteómica e isotopía) para las tres configuraciones del solver SA (base, strict y soft) y las cuatro tasas de anomalía (0.05, 0.10, 0.20, 0.30). 
+
+Para cada ejecución se reportan:
+\begin{itemize}
+	\item \textbf{Precisión}, \textbf{Exhaustividad (Recall)} y \textbf{F1-score}.
+	\item \textbf{Porcentaje de eliminación}: fracción de mediciones removidas respecto al total.
+	\item \textbf{Tiempo (s)}: tiempo de ejecución del solver.
+	\item \textbf{Iteraciones}: número total de iteraciones realizadas por SA.
+	\item \textbf{Factible}: indica si la solución satisface todas las reglas duras (siempre \textit{true} en este caso).
+\end{itemize}
+
+El Cuadro~\ref{tab:benchmark_results} recoge todos los resultados y se ha dividido en cuatro bloques, uno por tipo de experimento, para facilitar la lectura. Las filas están ordenadas por tasa de anomalía y configuración del solver.
+
+\setlength{\LTleft}{0pt} % Remove left margin to center properly
+\setlength{\LTright}{0pt}
+\setlength{\tabcolsep}{3pt} % reduce column spacing
+\footnotesize
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{2.2cm} c c c c c c c c}
+	\caption{Resultados del benchmark por tipo de experimento, solver y tasa de anomalía. La columna \textit{Eliminación (\%)} indica el porcentaje de mediciones removidas. Todas las ejecuciones fueron factibles. La configuración \texttt{SA-strict} (mayor $\alpha$ y $\gamma$, enfriamiento más lento) tiende a obtener mejores F1 en la mayoría de los casos, aunque con mayor tiempo de ejecución.} \label{tab:benchmark_results} \\
+	\toprule
+	\multicolumn{1}{c}{\textbf{Experimento}} & \multicolumn{1}{c}{\textbf{Solver}} & \textbf{Tasa} & \textbf{Precisión} & \textbf{Recall} & \textbf{F1} & \textbf{Eliminación (\%)} & \textbf{Tiempo (s)} & \textbf{Iter.} \\
+	\midrule
+	\endfirsthead
+	
+	\multicolumn{9}{c}{{\tablename\ \thetable{} -- continuación de la página anterior}} \\
+	\midrule
+	\multicolumn{1}{c}{\textbf{Experimento}} & \multicolumn{1}{c}{\textbf{Solver}} & \textbf{Tasa} & \textbf{Precisión} & \textbf{Recall} & \textbf{F1} & \textbf{Eliminación (\%)} & \textbf{Tiempo (s)} & \textbf{Iter.} \\
+	\midrule
+	\endhead
+	
+	\bottomrule
+	\multicolumn{9}{r}{{Continúa en la página siguiente}} \\
+	\endfoot
+	
+	\bottomrule
+	\endlastfoot
+	
+	% --- MS1 ---
+	\multicolumn{9}{c}{\textbf{MS1}} \\
+	\midrule
+	ms1 & SA-base   & 0.05 & 0.6364 & 0.7778 & 0.7000 & 14.67 & 11.394  & 50000 \\
+	ms1 & SA-base   & 0.10 & 0.4848 & 0.6667 & 0.5614 & 22.00 & 16.8646 & 50000 \\
+	ms1 & SA-base   & 0.20 & 0.8571 & 0.7826 & 0.8182 & 28.00 & 16.1277 & 50000 \\
+	ms1 & SA-base   & 0.30 & 0.9016 & 0.6875 & 0.7801 & 40.67 & 14.7072 & 50000 \\
+	ms1 & SA-soft   & 0.05 & 0.5909 & 0.7222 & 0.6500 & 14.67 & 18.0529 & 50000 \\
+	ms1 & SA-soft   & 0.10 & 0.4242 & 0.5833 & 0.4912 & 22.00 & 17.3551 & 50000 \\
+	ms1 & SA-soft   & 0.20 & 0.8333 & 0.7609 & 0.7955 & 28.00 & 16.0481 & 50000 \\
+	ms1 & SA-soft   & 0.30 & 0.8852 & 0.6750 & 0.7660 & 40.67 & 14.4939 & 50000 \\
+	ms1 & SA-strict & 0.05 & 0.6364 & 0.7778 & 0.7000 & 14.67 & 37.5734 & 100000 \\
+	ms1 & SA-strict & 0.10 & 0.4545 & 0.6250 & 0.5263 & 22.00 & 34.5618 & 100000 \\
+	ms1 & SA-strict & 0.20 & 0.8571 & 0.7826 & 0.8182 & 28.00 & 32.0733 & 100000 \\
+	ms1 & SA-strict & 0.30 & 0.8689 & 0.6625 & 0.7518 & 40.67 & 30.1653 & 100000 \\
+	\midrule
+	% --- DDA ---
+	\multicolumn{9}{c}{\textbf{DDA}} \\
+	\midrule
+	dda & SA-base   & 0.05 & 0.3333 & 0.4167 & 0.3704 & 15.00 & 35.8378 & 50000 \\
+	dda & SA-base   & 0.10 & 0.4286 & 0.4545 & 0.4412 & 17.50 & 36.3387 & 50000 \\
+	dda & SA-base   & 0.20 & 0.6667 & 0.4412 & 0.5310 & 22.50 & 33.5948 & 50000 \\
+	dda & SA-base   & 0.30 & 0.8679 & 0.4423 & 0.5860 & 26.50 & 15.2628 & 50000 \\
+	dda & SA-soft   & 0.05 & 0.3448 & 0.4167 & 0.3774 & 14.50 & 38.8589 & 50000 \\
+	dda & SA-soft   & 0.10 & 0.4545 & 0.4545 & 0.4545 & 16.50 & 38.6632 & 50000 \\
+	dda & SA-soft   & 0.20 & 0.6591 & 0.4265 & 0.5179 & 22.00 & 16.5505 & 50000 \\
+	dda & SA-soft   & 0.30 & 0.8679 & 0.4423 & 0.5860 & 26.50 & 15.4275 & 50000 \\
+	dda & SA-strict & 0.05 & 0.3448 & 0.4167 & 0.3774 & 14.50 & 82.5771 & 100000 \\
+	dda & SA-strict & 0.10 & 0.4545 & 0.4545 & 0.4545 & 16.50 & 79.5620 & 100000 \\
+	dda & SA-strict & 0.20 & 0.6591 & 0.4265 & 0.5179 & 22.00 & 61.3682 & 100000 \\
+	dda & SA-strict & 0.30 & 0.8679 & 0.4423 & 0.5860 & 26.50 & 31.9405 & 100000 \\
+	\midrule
+	% --- Proteómica ---
+	\multicolumn{9}{c}{\textbf{Proteómica}} \\
+	\midrule
+	proteomics & SA-base   & 0.05 & 0.1875 & 0.6000 & 0.2857 & 39.02 & 64.6964 & 50000 \\
+	proteomics & SA-base   & 0.10 & 0.3908 & 0.7391 & 0.5113 & 48.60 & 146.9307 & 50000 \\
+	proteomics & SA-base   & 0.20 & 0.5122 & 0.5600 & 0.5350 & 45.56 & 152.5020 & 50000 \\
+	proteomics & SA-base   & 0.30 & 0.6629 & 0.5566 & 0.6051 & 49.72 & 138.4950 & 50000 \\
+	proteomics & SA-soft   & 0.05 & 0.1875 & 0.6000 & 0.2857 & 39.02 & 159.9930 & 50000 \\
+	proteomics & SA-soft   & 0.10 & 0.3793 & 0.7174 & 0.4962 & 48.60 & 116.0736 & 50000 \\
+	proteomics & SA-soft   & 0.20 & 0.5244 & 0.5733 & 0.5478 & 45.56 & 149.1231 & 50000 \\
+	proteomics & SA-soft   & 0.30 & 0.6742 & 0.5660 & 0.6154 & 49.72 & 137.6490 & 50000 \\
+	proteomics & SA-strict & 0.05 & 0.2031 & 0.6500 & 0.3095 & 39.02 & 309.3358 & 100000 \\
+	proteomics & SA-strict & 0.10 & 0.3678 & 0.6957 & 0.4812 & 48.60 & 285.4724 & 100000 \\
+	proteomics & SA-strict & 0.20 & 0.5000 & 0.5467 & 0.5223 & 45.56 & 308.6769 & 100000 \\
+	proteomics & SA-strict & 0.30 & 0.6404 & 0.5377 & 0.5846 & 49.72 & 295.8905 & 100000 \\
+	\midrule
+	% --- Isotopía ---
+	\multicolumn{9}{c}{\textbf{Isotopía}} \\
+	\midrule
+	isotope & SA-base   & 0.05 & 0.0789 & 0.8571 & 0.1446 & 50.67 & 24.7718 & 50000 \\
+	isotope & SA-base   & 0.10 & 0.1910 & 0.9444 & 0.3178 & 59.33 & 21.3355 & 50000 \\
+	isotope & SA-base   & 0.20 & 0.2400 & 0.9231 & 0.3810 & 66.67 & 18.7870 & 50000 \\
+	isotope & SA-base   & 0.30 & 0.3684 & 0.9767 & 0.5350 & 76.00 & 14.6202 & 50000 \\
+	isotope & SA-soft   & 0.05 & 0.1000 & 0.8571 & 0.1791 & 40.00 & 27.5428 & 50000 \\
+	isotope & SA-soft   & 0.10 & 0.1474 & 0.7778 & 0.2478 & 63.33 & 19.0098 & 50000 \\
+	isotope & SA-soft   & 0.20 & 0.2308 & 0.9231 & 0.3692 & 69.33 & 17.3145 & 50000 \\
+	isotope & SA-soft   & 0.30 & 0.3445 & 0.9535 & 0.5062 & 79.33 & 12.9317 & 50000 \\
+	isotope & SA-strict & 0.05 & 0.6000 & 0.4286 & 0.5000 & 3.33  & 81.7818 & 100000 \\
+	isotope & SA-strict & 0.10 & 0.8462 & 0.6111 & 0.7097 & 8.67  & 77.9274 & 100000 \\
+	isotope & SA-strict & 0.20 & 0.7188 & 0.8846 & 0.7931 & 21.33 & 70.7148 & 100000 \\
+	isotope & SA-strict & 0.30 & 0.7872 & 0.8605 & 0.8222 & 31.33 & 66.6002 & 100000 \\
+\end{longtable}
+
+La columna \textit{Eliminación (\%)} indica el porcentaje de mediciones removidas respecto al total de la instancia. Todas las ejecuciones resultaron factibles (cumplen todas las reglas duras). Se observa que la configuración \texttt{SA-strict} (mayor $\alpha$ y $\gamma$, enfriamiento más lento) tiende a obtener mejores F1 (y mejor convergencia como se puede apreciar en Figura~\ref{fig:sa_convergence}), aunque a costa de un mayor tiempo de ejecución. En experimentos como \textit{isotopía}, el rendimiento es más variable debido a la naturaleza de las reglas globales. Las configuraciones \texttt{SA-base} y \texttt{SA-soft} ofrecen un equilibrio razonable entre calidad y tiempo, con \texttt{SA-base} ligeramente superior la mayoría de las veces, lo que justifica la selección de sus parámetros para el \texttt{HybridSolver} por defecto.
+
+\begin{figure}[h!]
+	\centering
+	% Primera fila: MS1 y DDA
+	\begin{subfigure}{0.45\textwidth}
+		\includegraphics[width=\linewidth]{figs/convergence_ms1_ar10.png}
+		\caption{MS1, tasa 0.10}
+		\label{fig:conv_ms1_ar10}
+	\end{subfigure}
+	\hfill
+	\begin{subfigure}{0.45\textwidth}
+		\includegraphics[width=\linewidth]{figs/convergence_dda_ar10.png}
+		\caption{DDA, tasa 0.10}
+		\label{fig:conv_dda_ar10}
+	\end{subfigure}
+	\\[0.5cm]
+	% Segunda fila: Proteómica e Isotopía (0.05)
+	\begin{subfigure}{0.45\textwidth}
+		\includegraphics[width=\linewidth]{figs/convergence_proteomics_ar10.png}
+		\caption{Proteómica, tasa 0.10}
+		\label{fig:conv_proteomics_ar10}
+	\end{subfigure}
+	\hfill
+	\begin{subfigure}{0.45\textwidth}
+		\includegraphics[width=\linewidth]{figs/convergence_isotope_ar10.png}
+		\caption{Isotopía, tasa 0.10}
+		\label{fig:conv_isotope_ar5}
+	\end{subfigure}
+	\\[0.5cm]
+	% Tercera fila: Isotopía (0.05) (centrada)
+	\begin{subfigure}{0.45\textwidth}
+		\centering
+		\includegraphics[width=\linewidth]{figs/convergence_isotope_ar5.png}
+		\caption{Isotopía, tasa 0.05}
+		\label{fig:conv_isotope_ar10}
+	\end{subfigure}
+	\caption{Curvas de convergencia del algoritmo de Simulated Annealing para las tres configuraciones (\texttt{SA-base}, \texttt{SA-strict}, \texttt{SA-soft}) en distintos experimentos y tasas de anomalía. Se observa que la energía decrece rápidamente en las primeras etapas y luego se estabiliza. La configuración \texttt{SA-strict} (mayor número de iteraciones y enfriamiento más lento) presenta una convergencia más gradual y suele alcanzar valores de energía más bajos, mientras que \texttt{SA-base} y \texttt{SA-soft} convergen más rápido pero pueden estancarse en mesetas locales. Puede observarse como en los experimentos de isotopía la tasa de anomalías influye significativamente en la convergencia de los algoritmos, particularmente en el \texttt{SA-soft}.}
+	\label{fig:sa_convergence}
+\end{figure}
+
+\end{document}

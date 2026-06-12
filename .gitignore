@@ -182,3 +182,9 @@ cython_debug/
 
 # Results directory
 results/
+
+# Latex auxiliary files
+*.aux
+*.out
+*.toc
+*.gz
